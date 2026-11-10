@@ -1,0 +1,133 @@
+# FinFlow — Regras de negócio (v2.0)
+
+Cada regra tem ID estável. O código que a implementa cita o ID; cada ID tem ao menos um teste com o ID no nome ou na docstring. Parâmetros ficam em `configs/*.yaml` (`rules:`) — os valores abaixo são os padrões.
+
+---
+
+## BR-NUM — Precisão numérica
+| ID | Regra |
+|---|---|
+| BR-NUM-01 | Valores monetários e cotas nunca passam por `float`/`double`. Leitura como string → `Decimal`/`DECIMAL`. Monetário `DECIMAL(17,2)` (contrato da CVM), cota `DECIMAL(27,12)`, somatórios `DECIMAL(38,2)`. |
+| BR-NUM-02 | Valor que não cabe na precisão do contrato → quarentena `NUMERIC_OVERFLOW`. Sem arredondamento na entrada. |
+| BR-NUM-03 | Retornos e índices usam `DECIMAL(38,18)` nos cálculos intermediários; arredondamento só na apresentação, com `ROUND_HALF_EVEN`. |
+| BR-NUM-04 | Estatísticas (volatilidade, desvio padrão) PODEM usar `double` apenas na Gold, documentado no modelo — nunca para valores monetários armazenados. |
+
+## BR-SRC — Extração e versões de arquivo
+| ID | Regra |
+|---|---|
+| BR-SRC-01 | Toda versão de arquivo baixada é identificada pelo SHA-256 do conteúdo e registrada em `ops.source_files`. |
+| BR-SRC-02 | Antes de baixar, compara `ETag`/`Last-Modified`; inalterado → `SKIPPED_UNCHANGED`. Após baixar, SHA-256 igual ao último → `SKIPPED_UNCHANGED` (servidor pode mudar metadados sem mudar conteúdo). |
+| BR-SRC-03 | Landing é imutável: grava em arquivo temporário e renomeia atômico só após o checksum conferir. Download parcial nunca vira versão válida. |
+| BR-SRC-04 | Erros HTTP 5xx/timeout: retry exponencial (máx. 5, com jitter). 404 de competência futura não é erro. 4xx restante → FAILED. |
+| BR-SRC-05 | Janela de reextração: diária M e M-1; semanal M-2..M-11 (espelha a política de publicação da CVM). |
+| BR-SRC-06 | CDI: requisições em janelas que respeitem o limite da API; reconsulta dos últimos 10 dias úteis a cada execução (absorve retificação). |
+
+## BR-RUN — Execução
+| ID | Regra |
+|---|---|
+| BR-RUN-01 | Toda execução tem `run_id` (UUID) propagado a linhas, logs e métricas. |
+| BR-RUN-02 | Um arquivo com falha não interrompe os demais; o status do run é `PARTIAL` e o erro fica registrado. |
+| BR-RUN-03 | Status `INGESTED` só após commit da escrita Bronze. Falha no meio → reexecução segura (Delta é transacional; o registro não avança). |
+| BR-RUN-04 | Uma execução por DAG por vez; escritas concorrentes contam com o controle otimista do Delta e retry. |
+| BR-RUN-05 | Contagens fecham: `linhas_csv = linhas_bronze` por versão; `linhas_bronze = vigentes + substituídas + quarentena` por competência. |
+
+## BR-LAY — Layout e contrato
+| ID | Regra |
+|---|---|
+| BR-LAY-01 | Layout detectado pelo header exato (lista de colunas), não pela data. Header desconhecido → `UNKNOWN_LAYOUT` (arquivo inteiro em quarentena) + alerta. |
+| BR-LAY-02 | V1 → V2: `TP_FUNDO→fund_type`, `CNPJ_FUNDO→cnpj`, `subclass_id=''`. |
+| BR-LAY-03 | Linha com número de colunas diferente do header → `MALFORMED_LINE`. |
+| BR-LAY-04 | Leitura sempre `encoding=latin-1`, `sep=';'`, decimal `.`; nenhum schema inferido. |
+
+## BR-KEY — Chaves
+| ID | Regra |
+|---|---|
+| BR-KEY-01 | CNPJ normalizado: remover não dígitos, completar à esquerda até 14 dígitos. |
+| BR-KEY-02 | CNPJ com dígitos verificadores inválidos → `INVALID_CNPJ`. |
+| BR-KEY-03 | Chave natural do informe: `(cnpj, subclass_id, reference_date)`; `subclass_id` vazio é `''`. Hash nunca é a identidade — serve só para detectar mudança. |
+| BR-KEY-04 | Chave duplicada dentro da mesma versão de arquivo → mantém a primeira linha, as demais vão para quarentena `DUPLICATE_IN_FILE`. |
+
+## BR-VAL — Validação (ordem de avaliação = ordem da tabela)
+| ID | Código | Regra |
+|---|---|---|
+| BR-VAL-01 | MALFORMED_LINE | ver BR-LAY-03 |
+| BR-VAL-02 | MISSING_REQUIRED_FIELD | `cnpj`, `reference_date`, `quota_value`, `net_asset_value` obrigatórios |
+| BR-VAL-03 | INVALID_CNPJ | ver BR-KEY-02 |
+| BR-VAL-04 | INVALID_DATE | data não parseável, anterior a 2000-01-01 ou posterior à data do arquivo |
+| BR-VAL-05 | NUMERIC_OVERFLOW / INVALID_NUMBER | ver BR-NUM-02 |
+| BR-VAL-06 | NON_POSITIVE_QUOTA | `quota_value <= 0` |
+| BR-VAL-07 | NEGATIVE_FLOW | `inflow < 0` ou `outflow < 0` |
+| BR-VAL-08 | NEGATIVE_SHAREHOLDERS | `shareholders < 0` |
+| BR-VAL-09 | — (flag) | `net_asset_value < 0` é aceito com `flag_negative_nav` (ocorre em fundos alavancados/em liquidação) |
+| BR-VAL-10 | DUPLICATE_IN_FILE | ver BR-KEY-04 |
+
+Nada é descartado silenciosamente: rejeitado → `silver.quarantine` com código, regra e linha original.
+
+## BR-CDC — Correções retroativas e idempotência
+| ID | Regra |
+|---|---|
+| BR-CDC-01 | `silver.fund_daily` guarda a versão vigente por chave natural via MERGE. Nunca append cego após a Bronze. |
+| BR-CDC-02 | Nova versão de arquivo com `record_hash` diferente para uma chave existente → UPDATE do vigente + linha em `fund_daily_changes` (valores antigos, novos, campos alterados, arquivo de origem). Hash igual → nada muda. |
+| BR-CDC-03 | Precedência entre versões: maior `_source_last_modified`, desempate pelo sha256 lexicográfico. O resultado não depende da ordem de processamento. |
+| BR-CDC-04 | Chave que some de uma versão mais nova do mesmo arquivo NÃO é apagada; recebe `flag_missing_in_latest` e entra no relatório (a CVM pode estar removendo um envio). |
+| BR-CDC-05 | Reprocessar o mesmo arquivo, lote ou intervalo não altera contagens, valores nem o log de mudanças (provado por teste). |
+| BR-CDC-06 | Partições afetadas = competências presentes nas versões novas; somente elas são recalculadas a jusante. |
+
+## BR-SCD — Cadastro histórico
+| ID | Regra |
+|---|---|
+| BR-SCD-01 | Cada captura do cadastro é um snapshot com data de referência = data do `Last-Modified`. |
+| BR-SCD-02 | Mudança em atributo rastreado (`attr_hash`) fecha a versão vigente (`valid_to = data_snapshot - 1`) e abre outra. |
+| BR-SCD-03 | Entidade ausente em um snapshot não é apagada: recebe `flag_absent_since`; situação "Cancelado" vem do próprio campo. |
+| BR-SCD-04 | `cad_fi_hist` alimenta o histórico anterior ao início das capturas, marcado `source='ICVM555_HIST'`. |
+| BR-SCD-05 | Join informe × cadastro é temporal: versão cujo intervalo contém `reference_date`. |
+
+## BR-LGPD — Dados pessoais
+| ID | Regra |
+|---|---|
+| BR-LGPD-01 | `CPF_CNPJ_Gestor` com tipo PF → HMAC-SHA256 com chave em `FINFLOW_PII_KEY`; CPF em claro não existe em Silver/Gold. |
+| BR-LGPD-02 | Nome de gestor PF e `Diretor` não seguem para Silver/Gold (minimização). Permanecem só na landing/Bronze, de acesso restrito. |
+| BR-LGPD-03 | Logs nunca contêm linhas brutas de cadastro. |
+
+## BR-REC — Reconciliação
+Grão: uma linha por `(cnpj, subclass_id, reference_date)` a partir do 2º dia de série. Resultado: `reconciliation_status` + `reconciliation_flags` (array).
+
+**Identidade do patrimônio:**
+```
+cotas_implícitas(t)  = net_asset_value(t) / quota_value(t)
+fluxo_implícito(t)   = (cotas_implícitas(t) − cotas_implícitas(t−1)) × quota_value(t)
+fluxo_informado(t)   = inflow(t) − outflow(t)
+divergência(t)       = fluxo_implícito(t) − fluxo_informado(t)
+divergência_rel(t)   = |divergência(t)| / net_asset_value(t−1)
+```
+| ID | Regra |
+|---|---|
+| BR-REC-01 | `MATCHED` se `|divergência| <= 1,00` (arredondamento); `WITHIN_TOLERANCE` se `divergência_rel <= 0,5%`; senão `DIVERGENT`. |
+| BR-REC-02 | Dias com eventos conhecidos que quebram a identidade são `EXPLAINED` com motivo: come-cotas (último dia útil de maio e novembro), primeiro dia da série, retomada após lacuna. |
+| BR-REC-03 | Lacuna de dias úteis entre t−1 e t (calendário ANBIMA/B3) → `GAP` com nº de dias faltantes; não se compara através da lacuna. |
+| BR-REC-04 | Variação diária de cota acima de ±20% → flag `QUOTA_JUMP` (possível desdobramento/erro de envio). |
+| BR-REC-05 | Informe sem correspondência no cadastro na `reference_date` → `ORPHAN_REGISTRY`. Informe de entidade com situação cancelada antes da data → `STATUS_MISMATCH`. |
+| BR-REC-06 | Divergência é tratada como **indício**, não erro da fonte; relatório mostra os maiores valores absolutos e a taxa por tipo de fundo. |
+| BR-REC-07 | Precedência do status: GAP > ORPHAN_REGISTRY > STATUS_MISMATCH > DIVERGENT > EXPLAINED > WITHIN_TOLERANCE > MATCHED. |
+| BR-REC-08 | Toda linha guarda os valores usados no cálculo e `_source_file_sha256` de t e t−1. |
+
+## BR-MET — Métricas (Gold)
+| ID | Métrica | Definição |
+|---|---|---|
+| BR-MET-01 | Retorno diário | `quota(t)/quota(t−1) − 1`, só entre dias úteis consecutivos sem GAP |
+| BR-MET-02 | Retorno no período | produto de `(1 + r_d) − 1` |
+| BR-MET-03 | CDI acumulado | produto de `daily_factor` nos mesmos dias |
+| BR-MET-04 | % do CDI | `retorno_período / cdi_acumulado` (nulo se CDI acumulado ≤ 0) |
+| BR-MET-05 | Volatilidade anualizada | desvio padrão amostral de `r_d` × √252; mínimo de 21 observações |
+| BR-MET-06 | Drawdown máximo | menor valor de `quota(t)/max(quota até t) − 1` no período |
+| BR-MET-07 | Captação líquida | Σ `(inflow − outflow)` |
+| BR-MET-08 | AUM | Σ `net_asset_value` no último dia útil do período, por subclasse quando houver, sem dupla contagem classe/subclasse |
+| BR-MET-09 | Market share de gestora | AUM da gestora / AUM total do tipo de fundo |
+| BR-MET-10 | Taxa de correção da fonte | chaves com mudança / chaves publicadas na competência |
+
+## BR-FIX — Fixtures de falha (testes)
+| ID | Regra |
+|---|---|
+| BR-FIX-01 | Fixtures derivadas de amostras reais pequenas (≤ 2 mil linhas), com falhas injetadas por gerador determinístico (seed). |
+| BR-FIX-02 | Cada falha injetada tem registro em manifesto (tipo, chave afetada, código esperado). |
+| BR-FIX-03 | Tipos mínimos: ZIP truncado, header novo, coluna extra na linha, CNPJ inválido, cota zero, duplicada no arquivo, correção retroativa, linha removida em versão nova, lacuna de dias, quebra da identidade de PL, CPF em cadastro, encoding inválido. |
