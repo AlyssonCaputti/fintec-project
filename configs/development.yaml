@@ -1,0 +1,10 @@
+data_directory: data
+
+http:
+  timeout_seconds: 60
+  max_attempts: 5
+  backoff_base_seconds: 1.0
+  backoff_max_seconds: 30.0
+  # Pausa entre arquivos para não sobrecarregar o portal da CVM.
+  pause_between_requests_seconds: 0.5
+  user_agent: "finflow-data-pipeline/0.1"
