@@ -1,0 +1,53 @@
+"""Landing imutável: cada versão de arquivo é gravada uma única vez, nomeada pelo SHA-256."""
+
+import hashlib
+import uuid
+from pathlib import Path
+
+from finflow.extract.sources import SourceFile
+
+INCOMING_DIRECTORY_NAME = ".incoming"
+HASH_CHUNK_SIZE_BYTES = 1024 * 1024
+
+
+def sha256_of_file(file_path: Path) -> str:
+    content_hash = hashlib.sha256()
+    with file_path.open("rb") as stored_file:
+        while chunk := stored_file.read(HASH_CHUNK_SIZE_BYTES):
+            content_hash.update(chunk)
+    return content_hash.hexdigest()
+
+
+class LandingZone:
+    def __init__(self, root_directory: Path) -> None:
+        self._root_directory = root_directory
+        self._incoming_directory = root_directory / INCOMING_DIRECTORY_NAME
+        self._incoming_directory.mkdir(parents=True, exist_ok=True)
+
+    def new_temporary_path(self) -> Path:
+        # A área temporária fica dentro da landing para o rename ser atômico (mesmo filesystem).
+        return self._incoming_directory / f"{uuid.uuid4().hex}.part"
+
+    def discard_abandoned_downloads(self) -> int:
+        """Apaga .part deixados por um processo interrompido. Seguro: uma execução por vez."""
+        abandoned_files = list(self._incoming_directory.glob("*.part"))
+        for abandoned_file in abandoned_files:
+            abandoned_file.unlink(missing_ok=True)
+        return len(abandoned_files)
+
+    def relative_path_for(self, source_file: SourceFile, sha256: str) -> str:
+        file_name = f"{sha256}.{source_file.file_extension}"
+        return f"{source_file.source.value}/{source_file.competence}/{file_name}"
+
+    def promote(self, temporary_path: Path, source_file: SourceFile, sha256: str) -> str:
+        """Move o arquivo baixado para o caminho definitivo (BR-SRC-03)."""
+        relative_path = self.relative_path_for(source_file, sha256)
+        final_path = self._root_directory / relative_path
+        if final_path.exists() and sha256_of_file(final_path) == sha256:
+            temporary_path.unlink()
+            return relative_path
+        # Se existe mas o hash não bate, o arquivo ficou corrompido (queda no meio de uma
+        # gravação anterior) e a cópia nova, já conferida, toma o lugar dele.
+        final_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path.replace(final_path)
+        return relative_path
