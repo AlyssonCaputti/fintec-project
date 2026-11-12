@@ -58,7 +58,10 @@ SCHEMA_STATEMENTS = (
         landing_path   TEXT,
         error_message  TEXT,
         checked_at     TEXT NOT NULL,
-        CHECK (status <> 'DOWNLOADED' OR (sha256 IS NOT NULL AND landing_path IS NOT NULL))
+        CHECK (
+            status NOT IN ('DOWNLOADED', 'SKIPPED_UNCHANGED')
+            OR (sha256 IS NOT NULL AND landing_path IS NOT NULL)
+        )
     )
     """,
     """
@@ -74,10 +77,12 @@ INSERT_CHECK = """
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
+# Verificações sem mudança também entram: elas trazem o ETag mais recente do servidor,
+# e sem isso a requisição condicional seguinte usaria um ETag velho e baixaria tudo de novo.
 SELECT_LATEST_VERSION = """
     SELECT sha256, etag, last_modified, landing_path
       FROM source_files
-     WHERE source = ? AND competence = ? AND status = 'DOWNLOADED'
+     WHERE source = ? AND competence = ? AND status IN ('DOWNLOADED', 'SKIPPED_UNCHANGED')
      ORDER BY check_id DESC
      LIMIT 1
 """

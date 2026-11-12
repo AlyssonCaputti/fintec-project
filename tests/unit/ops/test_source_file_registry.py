@@ -45,7 +45,33 @@ def test_latest_version_returns_most_recent_download(registry: SourceFileRegistr
     assert latest_version.etag == '"v2"'
 
 
-def test_skipped_and_failed_checks_do_not_replace_latest_version(
+def test_unchanged_check_refreshes_validators_of_latest_version(
+    registry: SourceFileRegistry,
+) -> None:
+    registry.record(downloaded_check("aaa", etag='"v1"'))
+    first_download = downloaded_check("aaa")
+    registry.record(
+        FileCheck(
+            run_id="run-2",
+            source=first_download.source,
+            competence=first_download.competence,
+            url=first_download.url,
+            status=FileCheckStatus.SKIPPED_UNCHANGED,
+            checked_at=CHECKED_AT,
+            sha256="aaa",
+            etag='"v1-touched"',
+            landing_path=first_download.landing_path,
+        )
+    )
+
+    latest_version = registry.latest_version("fund_daily_report", "2026-10")
+
+    assert latest_version is not None
+    assert latest_version.sha256 == "aaa"
+    assert latest_version.etag == '"v1-touched"'
+
+
+def test_failed_checks_do_not_replace_latest_version(
     registry: SourceFileRegistry,
 ) -> None:
     registry.record(downloaded_check("aaa"))
