@@ -141,6 +141,9 @@ def _plan_weekly(current_month: YearMonth) -> list[SourceFile]:
 
 
 def _plan_backfill(start: YearMonth, end: YearMonth) -> list[SourceFile]:
+    if start > end:
+        # Intervalo inteiro no futuro: não há nada publicado para buscar.
+        return []
     months = months_between(start, end)
     history_years = sorted(
         {month.year for month in months if month < FIRST_MONTHLY_REPORT}

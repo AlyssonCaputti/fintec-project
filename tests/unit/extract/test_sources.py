@@ -86,6 +86,16 @@ def test_backfill_never_plans_future_months() -> None:
     assert "2026-11" in competences
 
 
+def test_backfill_entirely_in_the_future_plans_nothing() -> None:
+    keys = planned_keys(
+        ExtractionMode.BACKFILL,
+        backfill_start=YearMonth(2027, 1),
+        backfill_end=YearMonth(2027, 3),
+    )
+
+    assert keys == []
+
+
 def test_backfill_requires_explicit_range() -> None:
     with pytest.raises(ValueError, match="backfill"):
         plan_extraction(ExtractionMode.BACKFILL, TODAY)
