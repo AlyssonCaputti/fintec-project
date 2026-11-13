@@ -3,6 +3,7 @@
 import hashlib
 import os
 import random
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ from finflow.common.errors import (
 )
 
 CHUNK_SIZE_BYTES = 1024 * 1024
+# isdigit() aceitaria "²"; aqui só dígitos ASCII.
+RETRY_AFTER_SECONDS_PATTERN = re.compile(r"[0-9]+")
 RETRYABLE_STATUS_CODES = frozenset(
     {
         HTTPStatus.TOO_MANY_REQUESTS,
@@ -63,6 +66,10 @@ class DownloadOutcome:
 class _RetryableDownloadError(Exception):
     """Falha transitória: vale tentar de novo."""
 
+    def __init__(self, message: str, retry_after_seconds: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
 
 class HttpDownloader:
     def __init__(
@@ -88,7 +95,7 @@ class HttpDownloader:
             except _RetryableDownloadError as error:
                 last_error_message = str(error)
                 if attempt_number < self._settings.max_attempts:
-                    self._sleep(self._backoff_delay_seconds(attempt_number))
+                    self._sleep(self._wait_seconds(attempt_number, error.retry_after_seconds))
         raise RetriesExhaustedError(url, self._settings.max_attempts, last_error_message)
 
     def _attempt_download(
@@ -115,7 +122,10 @@ class HttpDownloader:
         if response.status_code == HTTPStatus.NOT_FOUND:
             return DownloadOutcome(kind=DownloadKind.NOT_FOUND)
         if response.status_code in RETRYABLE_STATUS_CODES:
-            raise _RetryableDownloadError(f"HTTP {response.status_code}")
+            raise _RetryableDownloadError(
+                f"HTTP {response.status_code}",
+                retry_after_seconds=_parse_retry_after(response.headers.get("retry-after")),
+            )
         # Só 2xx vira versão; um 3xx ou 206 nunca pode ser gravado como arquivo válido.
         if not response.is_success:
             raise SourceUnavailableError(url, response.status_code)
@@ -129,11 +139,25 @@ class HttpDownloader:
             last_modified=response.headers.get("last-modified"),
         )
 
+    def _wait_seconds(self, attempt_number: int, retry_after_seconds: float | None) -> float:
+        backoff_seconds = self._backoff_delay_seconds(attempt_number)
+        if retry_after_seconds is None:
+            return backoff_seconds
+        # Respeito o pedido do servidor, mas sem esperar além do teto configurado.
+        return max(backoff_seconds, min(retry_after_seconds, self._settings.backoff_max_seconds))
+
     def _backoff_delay_seconds(self, attempt_number: int) -> float:
         exponential_delay = self._settings.backoff_base_seconds * 2 ** (attempt_number - 1)
         capped_delay = min(exponential_delay, self._settings.backoff_max_seconds)
         # Metade fixa e metade aleatória: evita que várias execuções tentem no mesmo instante.
         return capped_delay / 2 + self._random_fraction() * capped_delay / 2
+
+
+def _parse_retry_after(header_value: str | None) -> float | None:
+    # Só trato o formato em segundos; a forma com data HTTP cai no backoff normal.
+    if header_value is None or not RETRY_AFTER_SECONDS_PATTERN.fullmatch(header_value.strip()):
+        return None
+    return float(header_value.strip())
 
 
 def _stream_to_file(response: httpx.Response, destination_path: Path) -> tuple[str, int]:

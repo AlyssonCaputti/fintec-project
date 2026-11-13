@@ -68,6 +68,13 @@ def server_error(_request: httpx.Request) -> httpx.Response:
     return httpx.Response(503)
 
 
+def rate_limited(retry_after: str | bytes) -> ResponseFactory:
+    def respond(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"retry-after": retry_after})
+
+    return respond
+
+
 def connection_drop(request: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("conexão recusada", request=request)
 

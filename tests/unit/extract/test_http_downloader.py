@@ -16,6 +16,7 @@ from tests.fakes import (
     connection_drop,
     corrupted_gzip_body,
     malformed_content_length,
+    rate_limited,
     server_error,
     sha256_of,
     truncated_body,
@@ -138,6 +139,30 @@ def test_br_src_04_backoff_is_capped(file_server: FakeFileServer, tmp_path: Path
     downloader.download(FILE_URL, tmp_path / "file.part", ConditionalRequest())
 
     assert recorded_sleeps == [1.0, 2.0, 4.0, 4.0, 4.0]
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "expected_sleep"),
+    [
+        ("3", 3.0),  # pedido do servidor maior que o backoff
+        ("600", 4.0),  # limitado pelo teto configurado
+        ("Wed, 21 Oct 2026 07:28:00 GMT", 0.5),  # formato de data cai no backoff
+        (b"\xb2", 0.5),  # "²" em latin-1: dígito Unicode, mas não é número de segundos
+    ],
+)
+def test_br_src_04_retry_after_is_respected_within_cap(
+    downloader: HttpDownloader,
+    file_server: FakeFileServer,
+    recorded_sleeps: list[float],
+    tmp_path: Path,
+    retry_after: str | bytes,
+    expected_sleep: float,
+) -> None:
+    file_server.fail_next_requests(FILE_URL, rate_limited(retry_after))
+
+    downloader.download(FILE_URL, tmp_path / "file.part", ConditionalRequest())
+
+    assert recorded_sleeps == [expected_sleep]
 
 
 def test_not_modified_carries_fresh_validators(downloader: HttpDownloader, tmp_path: Path) -> None:
