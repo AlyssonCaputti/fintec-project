@@ -24,7 +24,8 @@ class JsonFormatter(logging.Formatter):
         )
         if record.exc_info:
             log_entry["exception"] = self.formatException(record.exc_info)
-        return json.dumps(log_entry, ensure_ascii=False, default=str)
+        # Escape ASCII: acento chega intacto em qualquer console ou agregador, inclusive no Windows.
+        return json.dumps(log_entry, ensure_ascii=True, default=str)
 
 
 class RunLogger(logging.LoggerAdapter):
