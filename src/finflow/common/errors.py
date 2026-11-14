@@ -37,5 +37,13 @@ class DownloadFailedError(FinFlowError):
         self.reason = reason
 
 
+class UnknownLayoutError(FinFlowError):
+    """Cabeçalho de arquivo que não corresponde a nenhum contrato conhecido (BR-LAY-01)."""
+
+    def __init__(self, header_line: str) -> None:
+        super().__init__(f"layout desconhecido: {header_line[:200]!r}")
+        self.header_line = header_line
+
+
 class UnexpectedNotModifiedError(FinFlowError):
     """O servidor respondeu 304 para um arquivo que nunca foi baixado."""
