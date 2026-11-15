@@ -58,14 +58,20 @@ def environment(tmp_path: Path) -> ExtractionEnvironment:
     return ExtractionEnvironment(tmp_path)
 
 
-def test_first_run_downloads_every_published_file(environment: ExtractionEnvironment) -> None:
+def test_br_src_01_first_run_stores_every_published_file_by_hash(
+    environment: ExtractionEnvironment,
+) -> None:
     environment.file_server.publish(OCTOBER_FILE.url, b"outubro v1", etag='"o1"')
     environment.file_server.publish(NOVEMBER_FILE.url, b"novembro v1", etag='"n1"')
 
     summary = environment.run("run-1", OCTOBER_FILE, NOVEMBER_FILE)
 
     assert summary.checks_by_status[FileCheckStatus.DOWNLOADED] == 2
-    assert len(environment.stored_files()) == 2
+    stored_names = {path.name for path in environment.stored_files()}
+    assert stored_names == {f"{sha256_of(b'outubro v1')}.zip", f"{sha256_of(b'novembro v1')}.zip"}
+    latest_version = environment.registry.latest_version("fund_daily_report", "2026-10")
+    assert latest_version is not None
+    assert latest_version.sha256 == sha256_of(b"outubro v1")
 
 
 def test_br_src_02_second_run_without_changes_downloads_nothing(

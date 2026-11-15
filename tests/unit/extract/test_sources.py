@@ -32,7 +32,7 @@ def test_monthly_report_before_2021_is_rejected() -> None:
         fund_daily_report_file(YearMonth(2020, 12))
 
 
-def test_cdi_request_covers_exactly_one_month() -> None:
+def test_br_src_06_cdi_request_covers_exactly_one_month() -> None:
     source_file = cdi_rate_file(YearMonth(2024, 2))
 
     assert "dataInicial=01/02/2024" in source_file.url

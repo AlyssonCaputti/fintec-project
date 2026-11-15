@@ -121,6 +121,7 @@ class SourceExtractor:
         if previous_version is not None and previous_version.sha256 == outcome.sha256:
             return self._unchanged_check(run_id, source_file, previous_version, outcome)
 
+        # Toda versão nova fica identificada pelo hash do conteúdo (BR-SRC-01).
         landing_path = self._landing_zone.promote(temporary_path, source_file, outcome.sha256)
         return self._new_file_check(
             run_id,
