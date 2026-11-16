@@ -1,0 +1,306 @@
+# FinFlow — Software Design Document (v1.0)
+
+| | |
+|---|---|
+| Status | Vigente — toda mudança de código segue este documento; divergência exige atualizar o SDD ou abrir ADR |
+| Requisitos | [SPEC.md](SPEC.md) (o quê e por quê) · [business_rules.md](business_rules.md) (regras BR-xxx) |
+| Decisões | [decisions/](decisions/) (ADRs) |
+| Escopo deste documento | Como o sistema é construído: módulos, fronteiras, dados, interfaces, fluxos, falhas, operação e testes |
+
+---
+
+## 1. Princípios de design
+
+1. **Imutável na entrada, derivado no resto.** Landing e Bronze nunca são alterados; Silver e Gold são sempre reconstruíveis a partir deles.
+2. **Idempotência por construção, não por cuidado.** Todo passo tem uma chave que torna a reexecução um no-op (hash de conteúdo, chave natural + MERGE, overwrite de partição).
+3. **Fatos append-only no plano de controle.** O banco de controle registra eventos ("nesta execução, aconteceu X"); estado é derivado por consulta, nunca atualizado no lugar.
+4. **Falha isolada e explícita.** Uma unidade com erro (arquivo, CSV, competência) vira registro de falha; as demais seguem. Bugs (exceções inesperadas) derrubam a execução.
+5. **Determinismo.** Relógio, aleatoriedade e `run_id` são injetados; a mesma entrada produz a mesma saída, em qualquer ordem.
+6. **Contratos explícitos.** Nada de inferência de schema, encoding ou tipo; layouts são reconhecidos pelo cabeçalho exato.
+7. **Dinheiro em decimal.** `Decimal`/`DECIMAL` de ponta a ponta.
+8. **Orquestrador burro.** Toda lógica vive em `src/finflow` e é exposta por CLI; Airflow só encadeia CLIs.
+9. **Uma responsabilidade por tecnologia** (SPEC §3): Python para extração e controle, PySpark + Delta para Bronze/Silver, dbt + DuckDB para Gold.
+
+## 2. Contexto (C4 — nível 1)
+
+```
+          ┌──────────────────────┐        ┌──────────────────────┐
+          │ Portal de dados CVM  │        │  API SGS do BCB      │
+          │ (ZIP/CSV, ETag)      │        │  (JSON, série 12)    │
+          └──────────┬───────────┘        └──────────┬───────────┘
+                     │ HTTPS (GET condicional)        │ HTTPS
+                     ▼                                ▼
+               ┌────────────────────────────────────────────┐
+               │                  FinFlow                   │
+               │  extração → lakehouse → reconciliação →    │
+               │  métricas                                  │
+               └───────┬──────────────────────────┬─────────┘
+                       │                          │
+                       ▼                          ▼
+            Analista / BI (SQL no DuckDB,   Operação (logs JSON,
+            docs do dbt)                    métricas, alertas)
+```
+
+## 3. Contêineres (C4 — nível 2)
+
+| Contêiner | Tecnologia | Responsabilidade | Persistência |
+|---|---|---|---|
+| Extrator | Python 3.12 + httpx | Baixar versões novas das fontes | `data/landing/` |
+| Banco de controle | SQLite (ADR-0003) | Fatos operacionais: arquivos, ingestões, execuções, métricas | `data/ops/control.sqlite3` |
+| Processador do lakehouse | PySpark 3.5 + Delta 3.2 (WSL) | Bronze, Silver, quarentena, reconciliação | `data/lakehouse/{bronze,silver}/` |
+| Exportador | PySpark | Snapshot Parquet determinístico da Silver | `data/export/` |
+| Camada analítica | dbt Core + DuckDB | Gold: fatos, dimensões, métricas, testes | `data/warehouse/finflow.duckdb` |
+| Orquestrador | Airflow standalone | Agendar, encadear, reexecutar CLIs | metadados do Airflow |
+| Storage em nuvem | Azure ADLS Gen2 | Mesmo layout do lakehouse via `abfss://` (Fase 7) | container `finflow` |
+
+## 4. Decomposição em módulos
+
+### 4.1 Pacotes e responsabilidades
+
+| Pacote | Responsabilidade | Interface pública | Fase |
+|---|---|---|---|
+| `finflow.common` | Configuração, logs JSON, relógio, erros de domínio | `load_settings`, `get_run_logger`, `Clock`, `FinFlowError` e derivados | 1 |
+| `finflow.contracts` | Layouts das fontes e regras de chave (sem I/O) | `detect_layout`, `LAYOUT_COLUMNS`, `normalize_cnpj`, `has_valid_check_digits`, parsers de cadastro e CDI | 1–3 |
+| `finflow.ops` | Banco de controle (tabelas e consultas) | `SourceFileRegistry`, `BronzeIngestionRegistry`, `PipelineRunRegistry`, `MetricsRecorder` | 1–7 |
+| `finflow.extract` | Planejamento e download incremental | `plan_extraction`, `SourceExtractor`, CLI | 1 |
+| `finflow.profiling` | Perfil de arquivos reais (diagnóstico, fora do caminho crítico) | `profile_archive`, `render_report`, CLI | 1 |
+| `finflow.spark` | Criação da SparkSession a partir da config | `build_spark_session` | 2 |
+| `finflow.bronze` | Landing → Bronze | `BronzeIngestor`, CLI | 2 |
+| `finflow.silver` | Bronze → Silver, quarentena, CDC, SCD2, LGPD | `FundDailyTransformer`, `RegistryHistoryBuilder`, `CdiTransformer`, CLI | 3 |
+| `finflow.reconciliation` | Identidade de PL, cadastro × informe, lacunas | `NavReconciler`, CLI | 4 |
+| `finflow.export` | Silver → Parquet para o dbt | `export_silver`, CLI | 5 |
+| `dbt/` | Gold (staging, intermediate, marts) | modelos e testes dbt | 5 |
+| `dags/` | DAGs do Airflow | só chamadas de CLI | 6 |
+| `finflow.storage` | Resolução de caminhos local × `abfss://` | `resolve_lakehouse_path` | 7 |
+
+### 4.2 Regras de dependência (verificadas em `tests/architecture/`)
+
+Um pacote só importa os pacotes à sua esquerda nesta ordem de camadas:
+
+```
+common  ←  contracts, ops  ←  extract, spark  ←  bronze  ←  silver  ←  reconciliation  ←  export
+                                   ↑
+                               profiling (diagnóstico: pode usar common, contracts, extract)
+```
+
+| Pacote | Pode importar |
+|---|---|
+| common | — |
+| contracts | common |
+| ops | common |
+| extract | common, ops |
+| profiling | common, contracts, extract |
+| spark | common |
+| bronze | common, contracts, ops, spark |
+| silver | common, contracts, ops, spark |
+| reconciliation | common, contracts, ops, spark |
+| export | common, ops, spark |
+| storage | common |
+
+Regras adicionais:
+- Comunicação entre etapas do lakehouse é **por tabela Delta e banco de controle**, nunca por import (silver não importa bronze).
+- `contracts` não faz I/O: recebe texto/bytes, devolve tipos ou levanta erro de domínio.
+- `dags/` não importa `finflow`; só executa CLIs.
+
+## 5. Design de dados
+
+### 5.1 Layout físico
+
+```
+data/
+├── landing/<source>/<competence>/<sha256>.<ext>     imutável, endereçado por conteúdo
+│   └── .incoming/<uuid>.part                        temporários (limpos a cada execução)
+├── ops/control.sqlite3                              banco de controle
+├── lakehouse/
+│   ├── bronze/fund_daily_report/                    Delta, particionada por _competence
+│   ├── bronze/fund_registry/ ...                    Delta, particionada por _snapshot_date
+│   ├── bronze/cdi_daily_rate/                       Delta, particionada por _competence
+│   └── silver/{fund_daily, fund_daily_changes, fund_registry_scd2, cdi_daily,
+│               quarantine, nav_reconciliation}/      Delta
+├── export/<tabela>/                                 Parquet determinístico para o dbt
+└── warehouse/finflow.duckdb                         Gold (dbt)
+```
+
+### 5.2 Banco de controle (SQLite, append-only)
+
+| Tabela | Grão | Colunas principais | Chave de idempotência |
+|---|---|---|---|
+| `source_files` *(existe)* | uma verificação de arquivo | run_id, source, competence, url, status, sha256, etag, last_modified, size_bytes, landing_path, error_message, checked_at | sha256 do conteúdo |
+| `bronze_ingestions` | uma tentativa de ingerir um CSV de uma versão de arquivo | run_id, source, competence, source_file_sha256, csv_member, layout, status {INGESTED, QUARANTINED_UNKNOWN_LAYOUT, FAILED}, rows_read, rows_written, error_message, started_at, finished_at | `(source_file_sha256, csv_member)` com status INGESTED — índice único parcial |
+| `pipeline_runs` | uma execução de pipeline | run_id, pipeline, trigger {manual, schedule, backfill}, parameters (JSON), status {RUNNING, SUCCEEDED, PARTIAL, FAILED}, started_at, finished_at | run_id |
+| `pipeline_metrics` | uma métrica de uma etapa de uma execução | run_id, step, metric_name, metric_value, recorded_at | `(run_id, step, metric_name)` |
+
+`pipeline_runs` é o único lugar em que uma linha recebe o fechamento (status final e `finished_at`) — registrado como uma segunda linha de evento, não UPDATE: `run_started` e `run_finished`.
+
+### 5.3 Bronze
+
+Uma linha por linha de CSV por versão de arquivo. Todas as colunas de origem como `STRING`, mais:
+
+| Coluna | Tipo | Origem |
+|---|---|---|
+| `_source` | string | catálogo de fontes |
+| `_source_file_sha256` | string | `source_files.sha256` |
+| `_source_last_modified` | string | cabeçalho HTTP |
+| `_csv_member` | string | nome do CSV dentro do ZIP |
+| `_layout` | string | `detect_layout` |
+| `_line_number` | int | posição no CSV (cabeçalho = 1) |
+| `_raw_line` | string | linha original decodificada em latin-1 |
+| `_ingested_at` | timestamp UTC | relógio injetado |
+| `_run_id` | string | execução |
+| `_competence` | string | partição |
+
+Como Bronze guarda as colunas de origem de layouts diferentes, a tabela tem a **união** das colunas (ausentes ficam nulas) e `_layout` diz qual conjunto vale. A unificação semântica é da Silver.
+
+### 5.4 Silver e quarentena
+
+Esquemas na SPEC §5.2–5.4. Decisões de design:
+- `fund_daily`: MERGE por `(cnpj, subclass_id, reference_date)`; vence a versão com maior `_source_last_modified` (desempate sha256); `record_hash` só detecta mudança.
+- `fund_daily_changes`: append de `(chave, campo, valor_anterior, valor_novo, sha256_anterior, sha256_novo, _run_id)`.
+- `quarantine`: append, uma linha por registro rejeitado com `rejection_code` e `rule_id`; reprocessar a mesma versão não duplica (chave `(_source_file_sha256, _csv_member, _line_number)`).
+- Recalcular só as competências presentes nas versões novas (BR-CDC-06).
+
+### 5.5 Gold
+
+Modelos e grãos na SPEC §6. Cada mart declara `meta.grain` e tem teste de unicidade no grão.
+
+## 6. Interfaces
+
+### 6.1 CLIs
+
+| Comando | Argumentos | Efeito | Saída |
+|---|---|---|---|
+| `python -m finflow.extract` | `--mode daily\|weekly\|backfill`, `--start/--end AAAA-MM` (só backfill), `--env` | baixa versões novas | `source_files` |
+| `python -m finflow.profiling` | `--output`, `--env` | perfila a landing | relatório Markdown |
+| `python -m finflow.bronze` | `--env`, `--source` (opcional) | ingere versões baixadas e ainda não ingeridas | Bronze + `bronze_ingestions` |
+| `python -m finflow.silver` | `--env`, `--full-rebuild` | transforma competências afetadas | Silver + quarentena |
+| `python -m finflow.reconciliation` | `--env`, `--as-of AAAA-MM-DD` | reconcilia | `nav_reconciliation` |
+| `python -m finflow.export` | `--env` | exporta Silver | Parquet |
+
+**Códigos de saída (todas as CLIs):** `0` sucesso · `1` execução parcial (alguma unidade falhou e foi registrada) · `2` argumentos inválidos (argparse) · qualquer outro = bug, com stack trace no log.
+
+### 6.2 Configuração
+
+`configs/<ambiente>.yaml` + variáveis de ambiente (`FINFLOW_ENV`, `FINFLOW_CONFIG_DIR`, `FINFLOW_DATA_DIR`, `FINFLOW_PII_KEY`). Seções: `data_directory`, `http`, `spark` (master, memória, partições), `rules` (tolerâncias BR-REC, janela de carência), `azure` (Fase 7). Nada de caminho absoluto ou segredo no YAML.
+
+## 7. Comportamento dinâmico
+
+### 7.1 Execução diária
+
+```
+cvm_daily
+ ├─ extract --mode daily ─────────► source_files (DOWNLOADED | SKIPPED_UNCHANGED | NOT_PUBLISHED | FAILED)
+ ├─ bronze ───────────────────────► Bronze + bronze_ingestions        (só sha256 ainda não INGESTED)
+ ├─ silver ───────────────────────► fund_daily (MERGE), changes, quarantine   (só competências afetadas)
+ ├─ reconciliation ───────────────► nav_reconciliation                 (partições afetadas)
+ ├─ export ───────────────────────► Parquet
+ ├─ dbt build ────────────────────► Gold + testes
+ └─ publish metrics ──────────────► pipeline_metrics, alertas de freshness e volume
+```
+
+### 7.2 Máquina de estados de uma versão de arquivo
+
+```
+(planejado) ──GET condicional──► 304 ───────────────► SKIPPED_UNCHANGED
+                 │                404 ───────────────► NOT_PUBLISHED
+                 │                5xx/429/timeout ──► retry ─► (esgotou) ► FAILED
+                 │                outro não-2xx ─────► FAILED
+                 ▼
+             200 completo ─► sha256 = anterior? ─sim─► SKIPPED_UNCHANGED
+                                     │não
+                                     ▼
+                       fsync + rename atômico ─► DOWNLOADED ─► (Bronze) INGESTED / QUARANTINED_UNKNOWN_LAYOUT / FAILED
+```
+
+### 7.3 Garantias de idempotência por etapa
+
+| Etapa | Mecanismo | O que acontece numa reexecução |
+|---|---|---|
+| Extração | GET condicional + sha256; landing endereçada por conteúdo | nada é baixado nem gravado de novo |
+| Bronze | índice único `(sha256, csv_member)` INGESTED; escrita Delta transacional antes do registro | versão já ingerida é pulada; falha no meio não deixa registro INGESTED, então a reexecução regrava do zero a partir de um commit Delta inexistente |
+| Silver | MERGE por chave natural + `record_hash` | linhas iguais não mudam; log de mudanças não duplica |
+| Quarentena | chave `(sha256, csv_member, line_number)` | sem duplicatas |
+| Reconciliação | overwrite das partições afetadas | resultado idêntico |
+| Export / dbt | overwrite determinístico | resultado idêntico |
+
+Para a Bronze, a ordem é: (1) escrever o Delta com `txnAppId = sha256:csv_member` e `txnVersion` (escrita idempotente nativa do Delta, que ignora a mesma transação repetida), (2) registrar INGESTED. Uma queda entre (1) e (2) é absorvida pelo próprio Delta na reexecução.
+
+## 8. Tratamento de erros
+
+| Erro | Classe | Tratamento |
+|---|---|---|
+| Configuração inválida | `ConfigurationError` | aborta antes de começar, saída ≠ 0 |
+| Fonte com erro definitivo | `SourceUnavailableError`, `DownloadFailedError` | FAILED no arquivo, segue |
+| Fonte instável | retry interno → `RetriesExhaustedError` | FAILED no arquivo, segue |
+| Layout desconhecido | `UnknownLayoutError` | quarentena do CSV + alerta, segue |
+| Registro inválido | código BR-VAL | quarentena da linha, segue |
+| Exceção inesperada | qualquer outra | derruba a execução (é bug), log com stack trace |
+
+Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
+
+## 9. Observabilidade
+
+- **Logs:** JSON em stderr, uma linha por evento, campos `timestamp`, `level`, `logger`, `message`, `run_id` + campos do evento. `run_id` não pode ser sobrescrito. Nunca linha bruta de cadastro nem dado pessoal.
+- **Métricas:** `pipeline_metrics` (SPEC §9), gravadas por cada etapa ao fim.
+- **Alertas (Fase 7):** freshness da fonte > 36 h, volume ±50% vs. média de 4 semanas, layout desconhecido, qualquer FAILED.
+
+## 10. Segurança e privacidade
+
+- Segredos só em variável de ambiente; `.env` fora do Git; gitleaks no pre-commit e na CI.
+- Dependências travadas; pip-audit e bandit na CI.
+- LGPD: CPF de gestor PF vira HMAC-SHA256 com `FINFLOW_PII_KEY` na Silver; nome de PF e diretor não saem da Bronze; Bronze de cadastro tem acesso restrito.
+- Extração com User-Agent genérico, rate limit e respeito a ETag/`Retry-After`.
+
+## 11. Estratégia de testes
+
+| Camada | Onde | O que cobre | Roda em |
+|---|---|---|---|
+| Unitário | `tests/unit/` | funções puras, contratos, regras BR | Windows e CI (padrão) |
+| Integração sem Spark | `tests/integration/` | extração ponta a ponta com servidor HTTP falso | Windows e CI (padrão) |
+| Integração Spark | `tests/spark/` (`@pytest.mark.spark`) | Bronze, Silver, reconciliação com fixtures pequenas | WSL e CI |
+| Arquitetura | `tests/architecture/` | regras de dependência da §4.2 | padrão |
+| Falhas | fixtures BR-FIX + manifesto | cada falha injetada detectada com o código esperado | Spark |
+| Rede real | `@pytest.mark.network` | contrato com as fontes reais | manual |
+
+Gates: lint, formatação, testes padrão, bandit, pip-audit, gitleaks — todos obrigatórios no pre-commit e na CI.
+
+## 12. Desempenho e capacidade
+
+- Volume: ~540 mil linhas/mês (55 MB descompactado); ~6,5 milhões/ano.
+- Máquina de desenvolvimento: WSL com ~1,8 GB. Spark `local[2]`, driver 1 GB, `shuffle.partitions` e `delta.snapshotPartitions` baixos; Python lê ZIP em streaming.
+- Particionamento por competência; sem partição por CNPJ.
+- Benchmark Spark × DuckDB na Fase 8 decide o teto local com números.
+
+## 13. Implantação
+
+| Ambiente | Como roda |
+|---|---|
+| Desenvolvimento (Windows) | `.venv` Python 3.12: extração, profiling, lint, testes padrão |
+| Desenvolvimento (WSL) | venv uv Python 3.12 + Temurin 17: Spark, testes Spark, Airflow standalone |
+| CI | GitHub Actions Ubuntu: gates da §11 |
+| Nuvem (Fase 7) | lakehouse em ADLS Gen2, mesmo código com `data_directory` em `abfss://` |
+
+## 14. Rastreabilidade
+
+| Requisito (SPEC/BR) | Componente | Teste |
+|---|---|---|
+| BR-SRC-01..06 | `extract.http_downloader`, `extract.landing_zone`, `extract.source_extractor`, `extract.sources` | `tests/unit/extract/*`, `tests/integration/test_source_extractor.py` |
+| BR-RUN-01..02 | `common.logging`, `extract.source_extractor` | `test_logging.py`, `test_source_extractor.py` |
+| BR-RUN-03..05 | `bronze`, `ops` | `tests/spark/bronze/*` (Fase 2) |
+| BR-LAY-01..05 | `contracts.fund_daily_layouts`, `bronze` | `test_fund_daily_layouts.py`, `test_fund_daily_profiler.py`, Spark (Fase 2) |
+| BR-KEY-01..02 | `contracts.cnpj` | `test_cnpj.py` |
+| BR-KEY-03..04, BR-VAL, BR-CDC | `silver` | Fase 3 |
+| BR-SCD, BR-LGPD | `silver.registry`, `contracts.registry_layouts` | Fase 3 |
+| BR-REC | `reconciliation` | Fase 4 |
+| BR-MET | `dbt/models/marts` | Fase 5 |
+| BR-FIX | `tests/fixtures` | Fases 2–4 |
+| Arquitetura §4.2 | todos os pacotes | `tests/architecture/test_layering.py` |
+
+## 15. Riscos e pontos em aberto
+
+| Risco | Mitigação |
+|---|---|
+| Memória do WSL (1,8 GB) limita o Spark | tuning medido (Fase 2), `.wslconfig`, benchmark Spark × DuckDB (Fase 8) |
+| CVM mudar layout sem aviso | detecção por cabeçalho + alerta de layout desconhecido |
+| CVM remover/republicar arquivos | landing imutável + flag de chave ausente (BR-CDC-04) |
+| Cadastro só existe como fotografia atual | snapshots próprios diários (BR-SCD-01) |
+| SQLite com múltiplos escritores | uma execução por DAG; migração para PostgreSQL documentada (ADR-0003) |
