@@ -18,7 +18,7 @@ Cada regra tem ID estável. O código que a implementa cita o ID; cada ID tem ao
 | BR-SRC-01 | Toda versão de arquivo baixada é identificada pelo SHA-256 do conteúdo e registrada em `ops.source_files`. |
 | BR-SRC-02 | Antes de baixar, compara `ETag`/`Last-Modified`; inalterado → `SKIPPED_UNCHANGED`. Após baixar, SHA-256 igual ao último → `SKIPPED_UNCHANGED` (servidor pode mudar metadados sem mudar conteúdo). |
 | BR-SRC-03 | Landing é imutável: grava em arquivo temporário e renomeia atômico só após o checksum conferir. Download parcial nunca vira versão válida. |
-| BR-SRC-04 | Erros HTTP 5xx/timeout: retry exponencial (máx. 5, com jitter). 404 de competência futura não é erro. 4xx restante → FAILED. |
+| BR-SRC-04 | 429, 500, 502, 503, 504, falha de conexão, timeout e download truncado: retry exponencial com jitter (máx. 5 tentativas); `Retry-After` em segundos é respeitado até o teto de espera. 404 de competência futura não é erro. Demais respostas não 2xx e corpo corrompido → FAILED sem retry. |
 | BR-SRC-05 | Janela de reextração: diária M e M-1; semanal M-2..M-11 (espelha a política de publicação da CVM). |
 | BR-SRC-06 | CDI: requisições em janelas que respeitem o limite da API; reconsulta dos últimos 10 dias úteis a cada execução (absorve retificação). |
 
@@ -34,16 +34,17 @@ Cada regra tem ID estável. O código que a implementa cita o ID; cada ID tem ao
 ## BR-LAY — Layout e contrato
 | ID | Regra |
 |---|---|
-| BR-LAY-01 | Layout detectado pelo header exato (lista de colunas), não pela data. Header desconhecido → `UNKNOWN_LAYOUT` (arquivo inteiro em quarentena) + alerta. |
-| BR-LAY-02 | V1 → V2: `TP_FUNDO→fund_type`, `CNPJ_FUNDO→cnpj`, `subclass_id=''`. |
+| BR-LAY-01 | Layout detectado pelo cabeçalho exato (lista de colunas), não pela data. Cabeçalho desconhecido → `UNKNOWN_LAYOUT` (CSV inteiro em quarentena) + alerta. |
+| BR-LAY-02 | Unificação: V0 → `fund_type=NULL`, `CNPJ_FUNDO→cnpj`, `subclass_id=''`; V1 → `TP_FUNDO→fund_type`, `CNPJ_FUNDO→cnpj`, `subclass_id=''`; V2 → `TP_FUNDO_CLASSE→fund_type`, `CNPJ_FUNDO_CLASSE→cnpj`, `ID_SUBCLASSE→subclass_id`. |
 | BR-LAY-03 | Linha com número de colunas diferente do header → `MALFORMED_LINE`. |
 | BR-LAY-04 | Leitura sempre `encoding=latin-1`, `sep=';'`, decimal `.`; nenhum schema inferido. |
+| BR-LAY-05 | Um ZIP pode conter vários CSVs com layouts diferentes (arquivo anual de 2020); cada CSV é detectado e processado isoladamente. |
 
 ## BR-KEY — Chaves
 | ID | Regra |
 |---|---|
-| BR-KEY-01 | CNPJ normalizado: remover não dígitos, completar à esquerda até 14 dígitos. |
-| BR-KEY-02 | CNPJ com dígitos verificadores inválidos → `INVALID_CNPJ`. |
+| BR-KEY-01 | CNPJ normalizado: remover `.`, `/`, `-` e espaços, converter para maiúsculas; se só tiver dígitos, completar à esquerda até 14. Letras são preservadas (CNPJ alfanumérico, julho/2026). |
+| BR-KEY-02 | CNPJ fora de `[0-9A-Z]{12}[0-9]{2}`, sequência repetida ou com dígitos verificadores inválidos (módulo 11, cada caractere valendo ASCII − 48) → `INVALID_CNPJ`. |
 | BR-KEY-03 | Chave natural do informe: `(cnpj, subclass_id, reference_date)`; `subclass_id` vazio é `''`. Hash nunca é a identidade — serve só para detectar mudança. |
 | BR-KEY-04 | Chave duplicada dentro da mesma versão de arquivo → mantém a primeira linha, as demais vão para quarentena `DUPLICATE_IN_FILE`. |
 

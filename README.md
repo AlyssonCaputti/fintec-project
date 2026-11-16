@@ -2,26 +2,41 @@
 
 Lakehouse de dados públicos de fundos de investimento brasileiros (CVM) e do CDI (Banco Central).
 
-Os arquivos da CVM são republicados todos os dias com correções retroativas, mudaram de layout ao longo dos anos e usam formatos de chave diferentes entre fontes. O FinFlow ingere esse histórico de forma incremental e idempotente, registra cada correção, reconcilia patrimônio, cota e fluxos e entrega métricas de mercado.
+A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de cerca de 26 mil fundos e classes. Os arquivos são republicados com correções retroativas, já tiveram três layouts diferentes (um deles mudando dentro do mesmo ZIP), usam formatos de CNPJ diferentes entre fontes e trazem dados pessoais no cadastro. O FinFlow ingere esse histórico de forma incremental e idempotente, registra cada correção, reconcilia patrimônio, cota e fluxos e entrega métricas de mercado.
 
 > Em construção. Fase atual: fundação e extração.
+
+## O que já funciona
+
+- **Extração incremental** da CVM e do BCB com requisição condicional (ETag → 304), verificação por SHA-256, retry com backoff exponencial e `Retry-After`, e detecção de download truncado.
+- **Landing imutável**: cada versão de arquivo é gravada uma única vez, nomeada pelo hash, com `fsync` e rename atômico.
+- **Registro append-only** de cada verificação de arquivo (`ops.source_files`) — base para auditar o que a fonte publicou e quando.
+- **Profiling dos dados reais**, que guiou os contratos: [perfil do informe diário](docs/profiling/fund_daily_report.md).
 
 ## Requisitos
 
 - Python 3.12
 - GNU Make
 
-## Primeiros passos
+## Uso
 
 ```bash
 make setup      # cria .venv, instala dependências travadas e hooks de pre-commit
 make lint       # ruff
 make test       # testes sem acesso à rede
 make security   # bandit + pip-audit
+
+make extract ARGS="--mode daily"                                  # M e M-1, cadastro e CDI
+make extract ARGS="--mode weekly"                                 # M-2 a M-11
+make extract ARGS="--mode backfill --start 2023-11 --end 2023-12" # intervalo histórico
+make profile                                                      # perfil dos arquivos baixados
 ```
+
+Os dados ficam em `data/` (fora do controle de versão).
 
 ## Documentação
 
 - [Especificação](docs/SPEC.md)
 - [Regras de negócio](docs/business_rules.md)
+- [Dicionário de dados](docs/data_dictionary.md)
 - [Decisões de arquitetura](docs/decisions/)

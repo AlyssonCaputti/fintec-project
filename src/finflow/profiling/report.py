@@ -26,7 +26,8 @@ def render_report(profiles: Iterable[CsvMemberProfile], generated_on: date) -> s
         "",
         *_detail_sections(profile_list),
     ]
-    return "\n".join(sections) + "\n"
+    # Exatamente uma quebra de linha no fim, como pede o end-of-file-fixer.
+    return "\n".join(sections).rstrip("\n") + "\n"
 
 
 def _summary_row(profile: CsvMemberProfile) -> str:

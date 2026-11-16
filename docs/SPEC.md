@@ -8,16 +8,19 @@
 ## 1. Problema
 A CVM publica diariamente o informe de cota, patrimônio, captação e resgate de todos os fundos/classes registrados (~540 mil linhas por mês em 2026). Os dados são reais e trazem os problemas de produção de verdade:
 
-| Problema real (observado nos arquivos) | Consequência para o pipeline |
+| Problema da fonte (observado nos arquivos ou nos dicionários oficiais) | Consequência para o pipeline |
 |---|---|
 | Arquivos do mês M e M-1 são republicados todo dia; M-2 a M-11, toda semana | Ingestão incremental por versão de arquivo; correções retroativas (CDC) sem duplicar |
-| Layout mudou: até ~2021 `TP_FUNDO;CNPJ_FUNDO` (9 colunas); depois `TP_FUNDO_CLASSE;CNPJ_FUNDO_CLASSE;ID_SUBCLASSE` (10 colunas) — data exata de corte a confirmar | Detecção de layout, contratos versionados, unificação semântica |
+| Três layouts: 8 colunas até 2020-03, 9 colunas até 2023-11, 10 colunas (classe/subclasse) desde 2023-12 — inclusive mudando dentro do mesmo ZIP | Detecção de layout por CSV, contratos versionados, unificação semântica |
+| Linha exatamente duplicada publicada pela CVM (2023-12-29, fundo 33.521.273/0001-30) | Deduplicação dentro do arquivo com quarentena rastreável |
 | CNPJ com máscara no informe (`00.017.024/0001-53`) e sem máscara no cadastro (`00332266000131`) | Normalização e validação de chave antes de qualquer join |
 | Cadastro dividido em fundo → classe → subclasse (RCVM 175) convivendo com cadastro legado (`cad_fi.csv`) | Modelagem hierárquica + dimensão histórica (SCD2) |
 | Cadastro publicado só como fotografia atual | Histórico construído a partir de snapshots próprios |
 | Encoding latin-1, separador `;`, decimais com ponto | Leitura explícita, sem inferência |
 | CPF de gestores pessoa física no cadastro | LGPD: pseudonimização e minimização |
-| Patrimônio, cota e fluxos nem sempre fecham entre dias | Reconciliação contábil com tolerância e classificação |
+| Patrimônio, cota e fluxos nem sempre fecham entre dias (hipótese, a medir na Fase 4) | Reconciliação contábil com tolerância e classificação |
+
+Além do observado, há uma mudança prevista: a Receita Federal emite CNPJ alfanumérico desde julho/2026. Nenhum apareceu nos arquivos perfilados, mas a normalização preserva letras e a validação usa o valor ASCII − 48 de cada caractere, para não rejeitar chaves válidas quando surgirem.
 
 **Objetivo:** construir uma plataforma que ingira esse histórico de forma confiável, prove idempotência e recuperação de falhas com testes, reconcilie os números e entregue métricas usadas por bancos, gestoras e fintechs de investimento (captação líquida, rentabilidade vs. CDI, volatilidade, drawdown, concentração por gestora).
 
@@ -95,19 +98,27 @@ Versões exatas fixadas em lockfile somente após instalação e smoke test bem-
 ## 5. Contratos de dados
 
 ### 5.1 Informe diário — layouts de origem
-| Layout | Período | Colunas |
-|---|---|---|
-| `INF_DIARIO_V1` | até o corte (≤ 2021) | `TP_FUNDO;CNPJ_FUNDO;DT_COMPTC;VL_TOTAL;VL_QUOTA;VL_PATRIM_LIQ;CAPTC_DIA;RESG_DIA;NR_COTST` |
-| `INF_DIARIO_V2` | após o corte (≥ 2023-12 confirmado) | `TP_FUNDO_CLASSE;CNPJ_FUNDO_CLASSE;ID_SUBCLASSE;DT_COMPTC;VL_TOTAL;VL_QUOTA;VL_PATRIM_LIQ;CAPTC_DIA;RESG_DIA;NR_COTST` |
+| Layout | Colunas |
+|---|---|
+| `V0_HISTORY` | `CNPJ_FUNDO;DT_COMPTC;VL_TOTAL;VL_QUOTA;VL_PATRIM_LIQ;CAPTC_DIA;RESG_DIA;NR_COTST` |
+| `V1_FUND` | `TP_FUNDO;` + colunas do V0 |
+| `V2_CLASS` | `TP_FUNDO_CLASSE;CNPJ_FUNDO_CLASSE;ID_SUBCLASSE;DT_COMPTC;...` |
 
-Header desconhecido → arquivo inteiro em quarentena (`UNKNOWN_LAYOUT`), pipeline segue com os demais.
+**Transições medidas em 2026-11-29:**
+- V0 → V1 entre 2020-03 e 2020-04, dentro do arquivo anual de 2020 (perfil completo do ZIP).
+- V1 → V2 entre 2023-11 e 2023-12 (perfil completo dos dois meses). Verificação manual complementar, fora do pipeline: leitura só do cabeçalho dos meses de 2021-01 a 2023-12 via HTTP Range, em busca binária — que assume uma única transição no intervalo.
+- V0 também observado, por verificação manual do cabeçalho, no arquivo de 2005. Os demais anos de 2000–2019 ainda não foram verificados um a um.
+
+Como o arquivo anual de 2020 **muda de layout dentro do próprio ZIP**, o layout é detectado por CSV, pelo cabeçalho, nunca pela data ou pelo nome do arquivo. Detalhes em [profiling/fund_daily_report.md](profiling/fund_daily_report.md).
+
+Cabeçalho desconhecido → CSV inteiro em quarentena (`UNKNOWN_LAYOUT`), pipeline segue com os demais.
 
 ### 5.2 `silver.fund_daily` (contrato unificado)
 | Coluna | Tipo | Origem / regra |
 |---|---|---|
-| fund_type | string | `TP_FUNDO` (V1) / `TP_FUNDO_CLASSE` (V2) |
-| cnpj | string(14) | dígitos apenas, DV válido (BR-KEY) |
-| subclass_id | string | `ID_SUBCLASSE`; vazio/V1 → `''` (sentinela, nunca nulo na chave) |
+| fund_type | string, nulo no V0 | `TP_FUNDO` (V1) / `TP_FUNDO_CLASSE` (V2); no V0 vem do cadastro na Gold |
+| cnpj | string(14) | sem máscara, `[0-9A-Z]{12}[0-9]{2}`, DV válido (BR-KEY) |
+| subclass_id | string | `ID_SUBCLASSE`; vazio/V0/V1 → `''` (sentinela, nunca nulo na chave) |
 | reference_date | date | `DT_COMPTC` |
 | total_value | DECIMAL(17,2) | `VL_TOTAL` |
 | quota_value | DECIMAL(27,12) | `VL_QUOTA` |
@@ -132,7 +143,7 @@ Dados pessoais: `CPF_CNPJ_Gestor` com `Tipo_Pessoa_Gestor = PF` → HMAC-SHA256 
 `rate_date` date · `daily_rate_pct` DECIMAL(12,8) · `daily_factor` DECIMAL(20,16) = 1 + taxa/100 · `_run_id`.
 
 ### 5.5 Metadados operacionais
-- `ops.source_files`: `source`, `url`, `competence`, `sha256`, `etag`, `last_modified`, `size_bytes`, `downloaded_at`, `status` {DOWNLOADED, INGESTED, SKIPPED_UNCHANGED, FAILED}, `error`, `_run_id`.
+- `ops.source_files` (SQLite, append-only — ADR-0003): `run_id`, `source`, `competence`, `url`, `status` {DOWNLOADED, SKIPPED_UNCHANGED, NOT_PUBLISHED, FAILED}, `sha256`, `etag`, `last_modified`, `size_bytes`, `landing_path`, `error_message`, `checked_at`. A ingestão na Bronze é registrada em tabela própria (Fase 2), sem alterar estas linhas.
 - `ops.pipeline_runs` e `ops.pipeline_metrics` (SPEC §9).
 - Bronze: colunas originais (string) + `_source`, `_source_file_sha256`, `_source_last_modified`, `_layout`, `_line_number`, `_raw_line`, `_ingested_at`, `_run_id`. Partição `_competence`.
 - `silver.quarantine`: `_raw_line`, `entity`, `rejection_code`, `rule_id`, `detail`, `_source_file_sha256`, `_line_number`, `_run_id`, `rejected_at`.
