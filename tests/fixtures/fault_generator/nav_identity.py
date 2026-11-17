@@ -5,7 +5,7 @@ Serve de oráculo nos testes: confere que a base limpa fecha e que a quebra inje
 
 from decimal import Decimal, localcontext
 
-from tests.fault_fixtures.base_sample import FundDailyRow
+from tests.fixtures.fault_generator.base_sample import FundDailyRow
 
 INTERMEDIATE_PRECISION = 38
 MATCHED_ABSOLUTE_TOLERANCE = Decimal("1.00")

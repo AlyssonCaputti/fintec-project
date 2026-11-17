@@ -14,7 +14,7 @@ from finflow.contracts.fund_daily_layouts import (
     SOURCE_ENCODING,
     FundDailyLayout,
 )
-from tests.fault_fixtures.base_sample import FundDailyRow
+from tests.fixtures.fault_generator.base_sample import FundDailyRow
 
 CVM_LINE_TERMINATOR = "\r\n"
 ZIP_COMPRESSION_LEVEL = 6

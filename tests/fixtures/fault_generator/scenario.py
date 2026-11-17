@@ -19,34 +19,34 @@ from pathlib import Path
 from typing import Any
 
 from finflow.contracts.fund_daily_layouts import FundDailyLayout
-from tests.fault_fixtures.base_sample import (
+from tests.fixtures.fault_generator.base_sample import (
     BASE_SAMPLE_COMPETENCE,
     FundDailyRow,
     group_rows_by_series,
     load_base_rows,
 )
-from tests.fault_fixtures.fault_catalog import (
+from tests.fixtures.fault_generator.fault_catalog import (
     FAULT_EXPECTATIONS,
     FILE_LEVEL_FAULTS,
     REPUBLICATION_FAULTS,
     FaultType,
     order_faults_canonically,
 )
-from tests.fault_fixtures.injections import (
+from tests.fixtures.fault_generator.injections import (
     REPUBLICATION_FAULT_BUILDERS,
     ROW_FAULT_BUILDERS,
     InjectedFault,
     PlannedLine,
 )
-from tests.fault_fixtures.manifest import (
+from tests.fixtures.fault_generator.manifest import (
     FIRST_DATA_LINE_NUMBER,
     MANIFEST_SCHEMA_VERSION,
     FaultOccurrence,
     FaultRecord,
     serialize_manifest,
 )
-from tests.fault_fixtures.rendering import render_csv, zip_single_csv
-from tests.fault_fixtures.targeting import allocate_targets
+from tests.fixtures.fault_generator.rendering import render_csv, zip_single_csv
+from tests.fixtures.fault_generator.targeting import allocate_targets
 
 COMPETENCE_TOKEN = BASE_SAMPLE_COMPETENCE.replace("-", "")
 CSV_NAME = f"inf_diario_fi_{COMPETENCE_TOKEN}.csv"

@@ -7,9 +7,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_EVEN, Decimal
 
-from tests.fault_fixtures.base_sample import FundDailyRow, NaturalKey
-from tests.fault_fixtures.fault_catalog import FaultType
-from tests.fault_fixtures.targeting import FaultTarget
+from tests.fixtures.fault_generator.base_sample import FundDailyRow, NaturalKey
+from tests.fixtures.fault_generator.fault_catalog import FaultType
+from tests.fixtures.fault_generator.targeting import FaultTarget
 
 EXTRA_COLUMN_VALUE = "0.00"
 ZERO_QUOTA_VALUE = "0.000000000000"

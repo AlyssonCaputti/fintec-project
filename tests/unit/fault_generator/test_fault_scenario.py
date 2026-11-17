@@ -19,12 +19,13 @@ from finflow.contracts.fund_daily_layouts import (
     cnpj_column,
     detect_layout,
 )
-from tests.fault_fixtures.base_sample import FundDailyRow
-from tests.fault_fixtures.fault_catalog import FaultType
-from tests.fault_fixtures.manifest import ManifestSchemaError, validate_manifest
-from tests.fault_fixtures.nav_identity import DIVERGENT, classify_nav_identity
-from tests.fault_fixtures.rendering import read_single_csv
-from tests.fault_fixtures.scenario import (
+from tests.conftest import FaultScenarioFactory
+from tests.fixtures.fault_generator.base_sample import FundDailyRow
+from tests.fixtures.fault_generator.fault_catalog import FaultType
+from tests.fixtures.fault_generator.manifest import ManifestSchemaError, validate_manifest
+from tests.fixtures.fault_generator.nav_identity import DIVERGENT, classify_nav_identity
+from tests.fixtures.fault_generator.rendering import read_single_csv
+from tests.fixtures.fault_generator.scenario import (
     ALL_FAULT_TYPES,
     Scenario,
     UnsupportedFaultError,
@@ -353,3 +354,13 @@ def test_br_fix_02_manifest_validation_rejects_missing_top_level_field(
 
     with pytest.raises(ManifestSchemaError):
         validate_manifest(broken_manifest)
+
+
+def test_br_fix_01_factory_fixture_builds_each_scenario_in_its_own_folder(
+    fault_scenario_factory: FaultScenarioFactory,
+) -> None:
+    first = fault_scenario_factory(SEED, [FaultType.ZERO_QUOTA])
+    second = fault_scenario_factory(SEED, [FaultType.ZERO_QUOTA])
+
+    assert first.manifest_path.parent != second.manifest_path.parent
+    assert first.manifest == second.manifest

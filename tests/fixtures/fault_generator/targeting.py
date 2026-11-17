@@ -10,8 +10,8 @@ import random
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from tests.fault_fixtures.base_sample import FundDailyRow, NaturalKey
-from tests.fault_fixtures.fault_catalog import FaultType
+from tests.fixtures.fault_generator.base_sample import FundDailyRow, NaturalKey
+from tests.fixtures.fault_generator.fault_catalog import FaultType
 
 SeriesKey = tuple[str, str]
 

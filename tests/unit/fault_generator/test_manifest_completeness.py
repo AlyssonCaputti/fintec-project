@@ -18,16 +18,16 @@ from finflow.contracts.fund_daily_layouts import (
     SOURCE_ENCODING,
     FundDailyLayout,
 )
-from tests.fault_fixtures.base_sample import (
+from tests.fixtures.fault_generator.base_sample import (
     FundDailyRow,
     NaturalKey,
     group_rows_by_series,
     load_base_rows,
 )
-from tests.fault_fixtures.fault_catalog import ExpectedStage, FaultType
-from tests.fault_fixtures.nav_identity import DIVERGENT, classify_nav_identity
-from tests.fault_fixtures.rendering import read_single_csv
-from tests.fault_fixtures.scenario import ALL_FAULT_TYPES, Scenario, build_fault_scenario
+from tests.fixtures.fault_generator.fault_catalog import ExpectedStage, FaultType
+from tests.fixtures.fault_generator.nav_identity import DIVERGENT, classify_nav_identity
+from tests.fixtures.fault_generator.rendering import read_single_csv
+from tests.fixtures.fault_generator.scenario import ALL_FAULT_TYPES, Scenario, build_fault_scenario
 
 SEEDS = (1, 2, 3, 20261015)
 V2_COLUMN_COUNT = len(LAYOUT_COLUMNS[FundDailyLayout.V2_CLASS])

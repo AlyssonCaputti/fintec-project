@@ -6,8 +6,12 @@ from dataclasses import replace
 import pytest
 
 from finflow.contracts.fund_daily_layouts import FundDailyLayout, detect_layout
-from tests.fault_fixtures.base_sample import BASE_SAMPLE_PATH, FundDailyRow, load_base_rows
-from tests.fault_fixtures.rendering import (
+from tests.fixtures.fault_generator.base_sample import (
+    BASE_SAMPLE_PATH,
+    FundDailyRow,
+    load_base_rows,
+)
+from tests.fixtures.fault_generator.rendering import (
     UnsupportedLayoutRowError,
     render_csv,
     row_fields_for_layout,

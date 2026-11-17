@@ -20,10 +20,7 @@ from finflow.contracts.fund_daily_layouts import (
 )
 
 BASE_SAMPLE_PATH = (
-    Path(__file__).resolve().parent.parent
-    / "fixtures"
-    / "fund_daily_report"
-    / "inf_diario_fi_202610_sample.csv"
+    Path(__file__).resolve().parent.parent / "fund_daily_report" / "inf_diario_fi_202610_sample.csv"
 )
 BASE_SAMPLE_COMPETENCE = "2026-10"
 

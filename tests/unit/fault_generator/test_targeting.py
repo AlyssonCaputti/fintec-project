@@ -2,13 +2,17 @@ import random
 
 import pytest
 
-from tests.fault_fixtures.base_sample import group_rows_by_series, load_base_rows
-from tests.fault_fixtures.fault_catalog import (
+from tests.fixtures.fault_generator.base_sample import group_rows_by_series, load_base_rows
+from tests.fixtures.fault_generator.fault_catalog import (
     FILE_LEVEL_FAULTS,
     FaultType,
     order_faults_canonically,
 )
-from tests.fault_fixtures.targeting import FaultTarget, FixtureCapacityError, allocate_targets
+from tests.fixtures.fault_generator.targeting import (
+    FaultTarget,
+    FixtureCapacityError,
+    allocate_targets,
+)
 
 SEED = 11
 LAST_SAMPLE_DAY = "2026-10-15"

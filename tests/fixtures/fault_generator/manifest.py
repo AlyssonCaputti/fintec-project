@@ -10,8 +10,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from tests.fault_fixtures.base_sample import NaturalKey
-from tests.fault_fixtures.fault_catalog import ExpectedStage, FaultExpectation, FaultType
+from tests.fixtures.fault_generator.base_sample import NaturalKey
+from tests.fixtures.fault_generator.fault_catalog import ExpectedStage, FaultExpectation, FaultType
 
 MANIFEST_SCHEMA_VERSION = 1
 FIRST_DATA_LINE_NUMBER = 2

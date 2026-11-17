@@ -2,12 +2,12 @@ from itertools import pairwise
 
 from finflow.contracts.cnpj import has_valid_check_digits
 from finflow.contracts.fund_daily_layouts import FundDailyLayout, detect_layout
-from tests.fault_fixtures.base_sample import (
+from tests.fixtures.fault_generator.base_sample import (
     BASE_SAMPLE_PATH,
     group_rows_by_series,
     load_base_rows,
 )
-from tests.fault_fixtures.nav_identity import MATCHED, classify_nav_identity
+from tests.fixtures.fault_generator.nav_identity import MATCHED, classify_nav_identity
 
 MAX_SAMPLE_ROWS = 200
 MAX_SAMPLE_BYTES = 100 * 1024
