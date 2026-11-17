@@ -37,6 +37,7 @@ Os dados ficam em `data/` (fora do controle de versão).
 ## Documentação
 
 - [Especificação](docs/SPEC.md)
+- [Design do software (SDD)](docs/SDD.md)
 - [Regras de negócio](docs/business_rules.md)
 - [Dicionário de dados](docs/data_dictionary.md)
 - [Decisões de arquitetura](docs/decisions/)
