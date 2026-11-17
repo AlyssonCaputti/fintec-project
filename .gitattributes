@@ -2,3 +2,5 @@
 Makefile text eol=lf
 *.zip binary
 *.parquet binary
+# Amostras da CVM ficam byte a byte como publicadas (CRLF, latin-1).
+tests/fixtures/** -text
