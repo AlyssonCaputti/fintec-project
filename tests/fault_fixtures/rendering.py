@@ -6,6 +6,7 @@ compressão fixo, para que a mesma seed gere sempre o mesmo sha256.
 
 import io
 import zipfile
+from pathlib import Path
 
 from finflow.contracts.fund_daily_layouts import (
     LAYOUT_COLUMNS,
@@ -74,3 +75,10 @@ def zip_single_csv(csv_name: str, csv_content: bytes, timestamp: ZipTimestamp) -
     with zipfile.ZipFile(buffer, mode="w") as archive:
         archive.writestr(entry, csv_content, compresslevel=ZIP_COMPRESSION_LEVEL)
     return buffer.getvalue()
+
+
+def read_single_csv(zip_path: Path) -> bytes:
+    """Conteúdo cru do único CSV de um ZIP do cenário, para os testes conferirem."""
+    with zipfile.ZipFile(zip_path) as archive:
+        (csv_name,) = archive.namelist()
+        return archive.read(csv_name)
