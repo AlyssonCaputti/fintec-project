@@ -36,28 +36,32 @@ class FaultExpectation:
     stage: ExpectedStage
     rejection_code: str | None = None
     reconciliation_status: str | None = None
-    file_status: str | None = None
+    ingestion_status: str | None = None
+    run_status: str | None = None
     flag: str | None = None
+    change_log_field: str | None = None
 
     def outcome_as_dict(self) -> dict[str, str | None]:
         return {
             "rejection_code": self.rejection_code,
             "reconciliation_status": self.reconciliation_status,
-            "file_status": self.file_status,
+            "ingestion_status": self.ingestion_status,
+            "run_status": self.run_status,
             "flag": self.flag,
+            "change_log_field": self.change_log_field,
         }
 
 
 FAULT_EXPECTATIONS: dict[FaultType, FaultExpectation] = {
-    # O critério da fase 2 é "ZIP corrompido ⇒ FAILED sem afetar os demais".
+    # O critério da fase 2 é "ZIP corrompido ⇒ FAILED sem afetar os demais": o run fecha PARTIAL.
     FaultType.TRUNCATED_ZIP: FaultExpectation(
-        "BR-RUN-02", ExpectedStage.FILE, file_status="FAILED"
+        "BR-RUN-02", ExpectedStage.FILE, ingestion_status="FAILED", run_status="PARTIAL"
     ),
     FaultType.UNKNOWN_HEADER: FaultExpectation(
         "BR-LAY-01",
         ExpectedStage.FILE,
         rejection_code="UNKNOWN_LAYOUT",
-        file_status="QUARANTINED",
+        ingestion_status="QUARANTINED_UNKNOWN_LAYOUT",
     ),
     FaultType.EXTRA_COLUMN: FaultExpectation(
         "BR-VAL-01", ExpectedStage.QUARANTINE, rejection_code="MALFORMED_LINE"
@@ -85,8 +89,9 @@ FAULT_EXPECTATIONS: dict[FaultType, FaultExpectation] = {
     FaultType.NAV_IDENTITY_BREAK: FaultExpectation(
         "BR-REC-01", ExpectedStage.RECONCILIATION, reconciliation_status="DIVERGENT"
     ),
+    # Uma linha em fund_daily_changes por campo alterado; aqui só o total_value muda.
     FaultType.RETROACTIVE_CORRECTION: FaultExpectation(
-        "BR-CDC-02", ExpectedStage.CHANGE_DATA_CAPTURE
+        "BR-CDC-02", ExpectedStage.CHANGE_DATA_CAPTURE, change_log_field="total_value"
     ),
     FaultType.MISSING_IN_LATEST: FaultExpectation(
         "BR-CDC-04", ExpectedStage.CHANGE_DATA_CAPTURE, flag="flag_missing_in_latest"

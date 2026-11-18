@@ -364,3 +364,31 @@ def test_br_fix_01_factory_fixture_builds_each_scenario_in_its_own_folder(
 
     assert first.manifest_path.parent != second.manifest_path.parent
     assert first.manifest == second.manifest
+
+
+def test_br_run_02_truncated_zip_fails_its_ingestion_and_leaves_the_run_partial(
+    full_scenario: Scenario,
+) -> None:
+    expected = _fault_entry(full_scenario, FaultType.TRUNCATED_ZIP)["expected"]
+
+    assert expected["ingestion_status"] == "FAILED"
+    assert expected["run_status"] == "PARTIAL"
+
+
+def test_br_lay_01_unknown_header_uses_the_bronze_ingestion_status_of_the_sdd(
+    full_scenario: Scenario,
+) -> None:
+    expected = _fault_entry(full_scenario, FaultType.UNKNOWN_HEADER)["expected"]
+
+    assert expected["ingestion_status"] == "QUARANTINED_UNKNOWN_LAYOUT"
+    assert expected["rejection_code"] == "UNKNOWN_LAYOUT"
+
+
+def test_br_cdc_02_correction_expects_one_change_log_row_for_the_changed_field(
+    tmp_path: Path,
+) -> None:
+    entry = _fault_entry(
+        build_republished_file_scenario(SEED, tmp_path), FaultType.RETROACTIVE_CORRECTION
+    )
+
+    assert entry["expected"]["change_log_field"] == entry["detail"]["field"] == "total_value"

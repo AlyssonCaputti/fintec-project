@@ -34,7 +34,16 @@ FAULT_FIELDS = frozenset(
 )
 NATURAL_KEY_FIELDS = frozenset({"cnpj", "subclass_id", "reference_date"})
 OCCURRENCE_FIELDS = frozenset({"file_name", "csv_line_number"})
-EXPECTED_FIELDS = frozenset({"rejection_code", "reconciliation_status", "file_status", "flag"})
+EXPECTED_FIELDS = frozenset(
+    {
+        "rejection_code",
+        "reconciliation_status",
+        "ingestion_status",
+        "run_status",
+        "flag",
+        "change_log_field",
+    }
+)
 
 
 class ManifestSchemaError(Exception):
