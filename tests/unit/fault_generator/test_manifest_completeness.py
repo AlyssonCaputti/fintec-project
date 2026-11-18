@@ -58,6 +58,17 @@ def _is_calendar_date(text: str) -> bool:
     return True
 
 
+def _text_fault(line: str) -> FaultType | None:
+    if line.isascii():
+        return None
+    # Bytes que formam UTF-8 válido não acontecem por acaso em latin-1 com acento.
+    try:
+        line.encode(SOURCE_ENCODING).decode("utf-8")
+    except UnicodeDecodeError:
+        return FaultType.LATIN1_TEXT
+    return FaultType.INVALID_ENCODING
+
+
 def _scan_file(zip_path: Path) -> tuple[set[Finding], list[FundDailyRow]]:
     """Achados por linha e as linhas que o pipeline aceitaria, na ordem do arquivo."""
     findings: set[Finding] = set()
@@ -74,8 +85,9 @@ def _scan_file(zip_path: Path) -> tuple[set[Finding], list[FundDailyRow]]:
         else:
             seen_keys.add(row.natural_key)
             accepted_rows.append(row)
-            if not line.isascii():
-                findings.add((FaultType.LATIN1_TEXT, row.natural_key))
+            text_fault = _text_fault(line)
+            if text_fault is not None:
+                findings.add((text_fault, row.natural_key))
     return findings, accepted_rows
 
 

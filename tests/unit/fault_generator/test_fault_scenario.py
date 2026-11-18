@@ -317,11 +317,24 @@ def test_br_fix_02_row_faults_are_listed_in_both_versions_of_the_file(
     ]
 
 
-def test_br_lay_02_latin1_fault_needs_a_fund_type_column(tmp_path: Path) -> None:
+@pytest.mark.parametrize("text_fault", [FaultType.LATIN1_TEXT, FaultType.INVALID_ENCODING])
+def test_br_lay_02_text_faults_need_a_fund_type_column(
+    tmp_path: Path, text_fault: FaultType
+) -> None:
     with pytest.raises(UnsupportedFaultError):
-        build_fault_scenario(
-            SEED, [FaultType.LATIN1_TEXT], tmp_path, layout=FundDailyLayout.V0_HISTORY
-        )
+        build_fault_scenario(SEED, [text_fault], tmp_path, layout=FundDailyLayout.V0_HISTORY)
+
+
+def test_br_lay_04_invalid_encoding_is_utf8_inside_the_latin1_file(
+    full_scenario: Scenario,
+) -> None:
+    entry = _fault_entry(full_scenario, FaultType.INVALID_ENCODING)
+    fields = _first_occurrence_fields(full_scenario, FaultType.INVALID_ENCODING)
+
+    assert fields[0] == entry["detail"]["expected_text"]
+    assert fields[0].encode("latin-1").decode("utf-8") == entry["detail"]["written_as_utf8"]
+    assert entry["stage"] == "accepted"
+    assert entry["expected"]["rejection_code"] is None
 
 
 @pytest.mark.parametrize(

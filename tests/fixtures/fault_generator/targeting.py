@@ -37,6 +37,7 @@ TARGET_RULES: dict[FaultType, TargetRule] = {
     FaultType.UNPARSEABLE_DATE: TargetRule(DayWindow.LAST_DAY),
     FaultType.DUPLICATE_KEY: TargetRule(DayWindow.ANY_DAY),
     FaultType.LATIN1_TEXT: TargetRule(DayWindow.ANY_DAY),
+    FaultType.INVALID_ENCODING: TargetRule(DayWindow.ANY_DAY),
     FaultType.BUSINESS_DAY_GAP: TargetRule(DayWindow.INTERIOR_DAY, claims_whole_series=True),
     FaultType.NAV_IDENTITY_BREAK: TargetRule(DayWindow.INTERIOR_DAY, claims_whole_series=True),
     FaultType.RETROACTIVE_CORRECTION: TargetRule(DayWindow.ANY_DAY),

@@ -58,6 +58,8 @@ REPUBLISHED_VERSION = 2
 UNKNOWN_HEADER_COLUMN = "VL_PATRIM_LIQ_AJUSTADO"
 UNKNOWN_HEADER_VALUE = "0.00"
 LAYOUTS_WITHOUT_FUND_TYPE = frozenset({FundDailyLayout.V0_HISTORY})
+# Falhas que escrevem no tipo do fundo, coluna que o V0 não tem.
+TEXT_FIELD_FAULTS = frozenset({FaultType.LATIN1_TEXT, FaultType.INVALID_ENCODING})
 ALL_FAULT_TYPES = tuple(FaultType)
 
 
@@ -145,8 +147,9 @@ def build_republished_file_scenario(seed: int, output_dir: Path) -> Scenario:
 
 
 def _plan_faults(faults: list[FaultType], layout: FundDailyLayout) -> list[_PlannedFault]:
-    if layout in LAYOUTS_WITHOUT_FUND_TYPE and FaultType.LATIN1_TEXT in faults:
-        raise UnsupportedFaultError(FaultType.LATIN1_TEXT, layout)
+    text_field_faults = sorted(TEXT_FIELD_FAULTS.intersection(faults))
+    if layout in LAYOUTS_WITHOUT_FUND_TYPE and text_field_faults:
+        raise UnsupportedFaultError(text_field_faults[0], layout)
     return [
         _PlannedFault(f"F{position:02d}", fault_type)
         for position, fault_type in enumerate(order_faults_canonically(faults), start=1)

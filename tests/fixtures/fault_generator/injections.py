@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_EVEN, Decimal
 
+from finflow.contracts.fund_daily_layouts import SOURCE_ENCODING
 from tests.fixtures.fault_generator.base_sample import FundDailyRow, NaturalKey
 from tests.fixtures.fault_generator.fault_catalog import FaultType
 from tests.fixtures.fault_generator.targeting import FaultTarget
@@ -117,6 +118,20 @@ def inject_latin1_text(lines: list[PlannedLine], target: FaultTarget) -> Injecte
     )
 
 
+def inject_invalid_encoding(lines: list[PlannedLine], target: FaultTarget) -> InjectedFault:
+    """Tipo do fundo gravado em UTF-8 num CSV latin-1; lido como latin-1 vira mojibake (BR-LAY-04).
+
+    Guardo o texto já decodificado como latin-1 porque é o que o pipeline vai enxergar.
+    """
+    utf8_text = target.row.fund_type + LATIN1_FUND_TYPE_SUFFIX
+    mojibake_text = utf8_text.encode("utf-8").decode(SOURCE_ENCODING)
+    _replace_row(lines, target, replace(target.row, fund_type=mojibake_text))
+    return InjectedFault(
+        target.row.natural_key,
+        {"field": "fund_type", "written_as_utf8": utf8_text, "expected_text": mojibake_text},
+    )
+
+
 def inject_business_day_gap(lines: list[PlannedLine], target: FaultTarget) -> InjectedFault:
     """Remove um dia útil da série; o GAP aparece no dia seguinte (BR-REC-03)."""
     if target.next_row is None:
@@ -189,6 +204,7 @@ ROW_FAULT_BUILDERS: dict[FaultType, RowFaultBuilder] = {
     FaultType.UNPARSEABLE_DATE: inject_unparseable_date,
     FaultType.DUPLICATE_KEY: inject_duplicate_key,
     FaultType.LATIN1_TEXT: inject_latin1_text,
+    FaultType.INVALID_ENCODING: inject_invalid_encoding,
     FaultType.BUSINESS_DAY_GAP: inject_business_day_gap,
     FaultType.NAV_IDENTITY_BREAK: inject_nav_identity_break,
 }

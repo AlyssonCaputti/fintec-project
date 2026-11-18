@@ -131,4 +131,4 @@ divergência_rel(t)   = |divergência(t)| / net_asset_value(t−1)
 |---|---|
 | BR-FIX-01 | Fixtures derivadas de amostras reais pequenas (≤ 2 mil linhas), com falhas injetadas por gerador determinístico (seed). |
 | BR-FIX-02 | Cada falha injetada tem registro em manifesto (tipo, chave afetada, código esperado). |
-| BR-FIX-03 | Tipos mínimos: ZIP truncado, header novo, coluna extra na linha, CNPJ inválido, cota zero, duplicada no arquivo, correção retroativa, linha removida em versão nova, lacuna de dias, quebra da identidade de PL, CPF em cadastro, encoding inválido. |
+| BR-FIX-03 | Tipos mínimos do informe diário: ZIP truncado, header novo, coluna extra na linha, CNPJ inválido, cota zero, duplicada no arquivo, correção retroativa, linha removida em versão nova, lacuna de dias, quebra da identidade de PL, encoding inválido. Os tipos do cadastro (CPF de gestor PF em claro) são construídos na Fase 3, junto com a Silver do cadastro. |

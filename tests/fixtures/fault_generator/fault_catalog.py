@@ -14,6 +14,7 @@ class FaultType(StrEnum):
     UNPARSEABLE_DATE = "UNPARSEABLE_DATE"
     DUPLICATE_KEY = "DUPLICATE_KEY"
     LATIN1_TEXT = "LATIN1_TEXT"
+    INVALID_ENCODING = "INVALID_ENCODING"
     BUSINESS_DAY_GAP = "BUSINESS_DAY_GAP"
     NAV_IDENTITY_BREAK = "NAV_IDENTITY_BREAK"
     RETROACTIVE_CORRECTION = "RETROACTIVE_CORRECTION"
@@ -83,6 +84,9 @@ FAULT_EXPECTATIONS: dict[FaultType, FaultExpectation] = {
     ),
     # Texto latin-1 é o normal da fonte: a linha tem de entrar com o acento preservado.
     FaultType.LATIN1_TEXT: FaultExpectation("BR-LAY-04", ExpectedStage.ACCEPTED),
+    # Texto gravado em UTF-8 dentro do CSV latin-1. A leitura continua latin-1 (BR-LAY-04) e não
+    # há código de rejeição para isso: a linha entra e o efeito observável é o mojibake no campo.
+    FaultType.INVALID_ENCODING: FaultExpectation("BR-LAY-04", ExpectedStage.ACCEPTED),
     FaultType.BUSINESS_DAY_GAP: FaultExpectation(
         "BR-REC-03", ExpectedStage.RECONCILIATION, reconciliation_status="GAP"
     ),
