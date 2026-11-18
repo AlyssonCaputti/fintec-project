@@ -1,13 +1,14 @@
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from finflow.contracts.fund_daily_layouts import FundDailyLayout
 from tests.fixtures.fault_generator.fault_catalog import FaultType
-from tests.fixtures.fault_generator.scenario import Scenario, build_fault_scenario
-
-FaultScenarioFactory = Callable[..., Scenario]
+from tests.fixtures.fault_generator.scenario import (
+    FaultScenarioFactory,
+    Scenario,
+    build_fault_scenario,
+)
 
 
 @pytest.fixture

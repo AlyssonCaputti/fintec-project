@@ -13,6 +13,7 @@ mesmos bytes, em qualquer ordem que as falhas sejam pedidas.
 
 import hashlib
 import random
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -100,6 +101,10 @@ class Scenario:
 
     def file_with_role(self, role: str) -> ScenarioFile:
         return next(scenario_file for scenario_file in self.files if scenario_file.role == role)
+
+
+# Assinatura da fixture `fault_scenario_factory`: (seed, faults, layout=V2) -> Scenario.
+FaultScenarioFactory = Callable[..., Scenario]
 
 
 @dataclass(frozen=True)

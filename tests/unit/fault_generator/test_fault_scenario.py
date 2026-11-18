@@ -19,7 +19,6 @@ from finflow.contracts.fund_daily_layouts import (
     cnpj_column,
     detect_layout,
 )
-from tests.conftest import FaultScenarioFactory
 from tests.fixtures.fault_generator.base_sample import FundDailyRow
 from tests.fixtures.fault_generator.fault_catalog import FaultType
 from tests.fixtures.fault_generator.manifest import ManifestSchemaError, validate_manifest
@@ -27,6 +26,7 @@ from tests.fixtures.fault_generator.nav_identity import DIVERGENT, classify_nav_
 from tests.fixtures.fault_generator.rendering import read_single_csv
 from tests.fixtures.fault_generator.scenario import (
     ALL_FAULT_TYPES,
+    FaultScenarioFactory,
     Scenario,
     UnsupportedFaultError,
     build_fault_scenario,
