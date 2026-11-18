@@ -17,6 +17,7 @@ from finflow.contracts.fund_daily_layouts import (
     detect_layout,
     subclass_column,
 )
+from finflow.profiling.text_checks import is_valid_utf8
 
 FUND_TYPE_COLUMNS = ("TP_FUNDO", "TP_FUNDO_CLASSE")
 MAX_REPORTED_DUPLICATE_KEYS = 20
@@ -97,7 +98,7 @@ class _KeyAccumulator:
 
 def _profile_row(profile: CsvMemberProfile, accumulator: _KeyAccumulator, raw_line: bytes) -> None:
     profile.row_count += 1
-    if not _is_valid_utf8(raw_line):
+    if not is_valid_utf8(raw_line):
         profile.non_utf8_row_count += 1
     values = raw_line.decode(SOURCE_ENCODING).rstrip("\r\n").split(SOURCE_DELIMITER)
     columns = LAYOUT_COLUMNS[profile.layout]
@@ -109,14 +110,6 @@ def _profile_row(profile: CsvMemberProfile, accumulator: _KeyAccumulator, raw_li
     _track_reference_date(profile, row["DT_COMPTC"])
     _track_fund_type(profile, row)
     _track_key(profile, accumulator, row)
-
-
-def _is_valid_utf8(raw_line: bytes) -> bool:
-    try:
-        raw_line.decode("utf-8")
-    except UnicodeDecodeError:
-        return False
-    return True
 
 
 def _count_empty_values(profile: CsvMemberProfile, row: dict[str, str]) -> None:

@@ -271,6 +271,10 @@ REGISTRY_LAYOUTS = (
     *LEGACY_HISTORY_LAYOUTS,
 )
 
+HIERARCHY_PARENT_KEY_COLUMNS = frozenset(
+    layout.parent_key_column for layout in REGISTRY_LAYOUTS if layout.parent_key_column
+)
+
 _LAYOUT_BY_COLUMNS = {layout.columns: layout for layout in REGISTRY_LAYOUTS}
 
 
