@@ -47,3 +47,13 @@ class UnknownLayoutError(FinFlowError):
 
 class UnexpectedNotModifiedError(FinFlowError):
     """O servidor respondeu 304 para um arquivo que nunca foi baixado."""
+
+
+class MalformedCdiSeriesError(FinFlowError):
+    """Resposta do SGS que não segue o contrato `[{"data", "valor"}]` (BR-NUM-01)."""
+
+    def __init__(self, reason: str, entry_position: int | None = None) -> None:
+        location = "" if entry_position is None else f" (item {entry_position})"
+        super().__init__(f"série do CDI malformada{location}: {reason}")
+        self.reason = reason
+        self.entry_position = entry_position
