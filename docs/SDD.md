@@ -60,10 +60,10 @@
 | Pacote | Responsabilidade | Interface pública | Fase |
 |---|---|---|---|
 | `finflow.common` | Configuração, logs JSON, relógio, erros de domínio | `load_settings`, `get_run_logger`, `Clock`, `FinFlowError` e derivados | 1 |
-| `finflow.contracts` | Layouts das fontes e regras de chave (sem I/O) | `detect_layout`, `LAYOUT_COLUMNS`, `normalize_cnpj`, `has_valid_check_digits`, parsers de cadastro e CDI | 1–3 |
+| `finflow.contracts` | Layouts das fontes e regras de chave (sem I/O) | `fund_daily_layouts` (`detect_layout`, `LAYOUT_COLUMNS`), `cnpj` (`normalize_cnpj`, `has_valid_check_digits`), `registry_layouts` (`detect_registry_layout`, `RegistryLayout`, `REGISTRY_LAYOUTS`), `cdi` (`parse_cdi_series`, `daily_factor_from_rate`, `CdiDailyRate`) | 1–3 |
 | `finflow.ops` | Banco de controle (tabelas e consultas) | `SourceFileRegistry`, `BronzeIngestionRegistry`, `PipelineRunRegistry`, `MetricsRecorder` | 1–7 |
 | `finflow.extract` | Planejamento e download incremental | `plan_extraction`, `SourceExtractor`, CLI | 1 |
-| `finflow.profiling` | Perfil de arquivos reais (diagnóstico, fora do caminho crítico) | `profile_archive`, `render_report`, CLI | 1 |
+| `finflow.profiling` | Perfil de arquivos reais (diagnóstico, fora do caminho crítico) | informe diário: `profile_archive`, `render_report`; cadastro: `profile_registry_file`, `check_hierarchy`, `iter_latest_snapshots`, `render_registry_report`; CDI: `profile_cdi_files`, `iter_cdi_files`, `render_cdi_report`; CLI | 1 |
 | `finflow.spark` | Criação da SparkSession a partir da config | `build_spark_session` | 2 |
 | `finflow.bronze` | Landing → Bronze | `BronzeIngestor`, CLI | 2 |
 | `finflow.silver` | Bronze → Silver, quarentena, CDC, SCD2, LGPD | `FundDailyTransformer`, `RegistryHistoryBuilder`, `CdiTransformer`, CLI | 3 |
@@ -170,7 +170,7 @@ Modelos e grãos na SPEC §6. Cada mart declara `meta.grain` e tem teste de unic
 | Comando | Argumentos | Efeito | Saída |
 |---|---|---|---|
 | `python -m finflow.extract` | `--mode daily\|weekly\|backfill`, `--start/--end AAAA-MM` (só backfill), `--env` | baixa versões novas | `source_files` |
-| `python -m finflow.profiling` | `--output`, `--env` | perfila a landing | relatório Markdown |
+| `python -m finflow.profiling` | `--report fund_daily\|registry\|cdi` (padrão `fund_daily`), `--output` (padrão `docs/profiling/<relatório>_report.md`), `--env` | perfila a landing | relatório Markdown |
 | `python -m finflow.bronze` | `--env`, `--source` (opcional) | ingere versões baixadas e ainda não ingeridas | Bronze + `bronze_ingestions` |
 | `python -m finflow.silver` | `--env`, `--full-rebuild` | transforma competências afetadas | Silver + quarentena |
 | `python -m finflow.reconciliation` | `--env`, `--as-of AAAA-MM-DD` | reconcilia | `nav_reconciliation` |
@@ -286,7 +286,8 @@ Gates: lint, formatação, testes padrão, bandit, pip-audit, gitleaks — todos
 | BR-SRC-01..06 | `extract.http_downloader`, `extract.landing_zone`, `extract.source_extractor`, `extract.sources` | `tests/unit/extract/*`, `tests/integration/test_source_extractor.py` |
 | BR-RUN-01..02 | `common.logging`, `extract.source_extractor` | `test_logging.py`, `test_source_extractor.py` |
 | BR-RUN-03..05 | `bronze`, `ops` | `tests/spark/bronze/*` (Fase 2) |
-| BR-LAY-01..05 | `contracts.fund_daily_layouts`, `bronze` | `test_fund_daily_layouts.py`, `test_fund_daily_profiler.py`, Spark (Fase 2) |
+| BR-NUM-01..02 (CDI) | `contracts.cdi` | `test_cdi.py`, `test_cdi_profiler.py` |
+| BR-LAY-01..05 | `contracts.fund_daily_layouts`, `contracts.registry_layouts`, `bronze` | `test_fund_daily_layouts.py`, `test_fund_daily_profiler.py`, `test_registry_layouts.py`, `test_registry_profiler.py`, `test_errors.py`, Spark (Fase 2) |
 | BR-KEY-01..02 | `contracts.cnpj` | `test_cnpj.py` |
 | BR-KEY-03..04, BR-VAL, BR-CDC | `silver` | Fase 3 |
 | BR-SCD, BR-LGPD | `silver.registry`, `contracts.registry_layouts` | Fase 3 |
