@@ -151,7 +151,7 @@ def test_br_lgpd_01_counts_pf_managers_by_person_type_only(registry_archive: Pat
     }
 
 
-def test_scd_hierarchy_finds_orphan_classes_and_subclasses(registry_archive: Path) -> None:
+def test_registry_hierarchy_finds_orphan_classes_and_subclasses(registry_archive: Path) -> None:
     checks = check_hierarchy(profiles_by_member(registry_archive).values())
 
     assert sorted(checks, key=lambda check: check.child_member) == [
@@ -211,7 +211,7 @@ def test_br_lay_01_unreadable_registry_csv_is_reported(
     assert "ILEGÍVEL" in report
 
 
-def test_picks_only_the_latest_snapshot_of_each_source(tmp_path: Path) -> None:
+def test_br_scd_01_picks_only_the_latest_snapshot_of_each_source(tmp_path: Path) -> None:
     snapshot_directory = tmp_path / "legacy_fund_registry" / "snapshot"
     snapshot_directory.mkdir(parents=True)
     older_snapshot = snapshot_directory / f"{'1' * 64}.csv"

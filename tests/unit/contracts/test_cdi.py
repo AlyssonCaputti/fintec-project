@@ -83,12 +83,12 @@ def test_br_num_02_malformed_entry_is_rejected_with_position_and_reason(
         "",
     ],
 )
-def test_br_src_06_response_that_is_not_a_series_is_rejected(raw_response: str) -> None:
+def test_br_num_02_response_that_is_not_a_series_is_rejected(raw_response: str) -> None:
     with pytest.raises(MalformedCdiSeriesError):
         parse_cdi_series(raw_response)
 
 
-def test_repeated_date_in_the_same_response_is_rejected() -> None:
+def test_br_key_04_repeated_date_in_the_same_response_is_rejected() -> None:
     repeated_response = json.dumps(
         [{"data": "01/12/2023", "valor": "0.04"}, {"data": "01/12/2023", "valor": "0.05"}]
     )

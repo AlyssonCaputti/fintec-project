@@ -86,7 +86,7 @@ def test_every_role_column_belongs_to_its_layout() -> None:
         assert set(filter(None, role_columns)) <= set(layout.columns), layout.name
 
 
-def test_scd_hierarchy_links_class_to_fund_and_subclass_to_class() -> None:
+def test_registry_hierarchy_links_class_to_fund_and_subclass_to_class() -> None:
     assert RCVM175_CLASS.parent_key_column in RCVM175_FUND.key_columns
     assert RCVM175_SUBCLASS.parent_key_column in RCVM175_CLASS.key_columns
 

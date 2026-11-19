@@ -56,7 +56,7 @@ def test_br_num_01_profiles_days_and_decimal_rate_range(cdi_landing: Path) -> No
     assert november_profile.weekend_dates == (date(2023, 11, 18),)
 
 
-def test_br_src_06_lists_weekdays_without_rate_up_to_last_published_date(
+def test_lists_weekdays_without_rate_up_to_last_published_date(
     cdi_landing: Path,
 ) -> None:
     profiles = profile_landing(cdi_landing)
