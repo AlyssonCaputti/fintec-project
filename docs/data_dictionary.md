@@ -35,7 +35,7 @@ API SGS do Banco Central, série 12. JSON `[{"data": "dd/mm/aaaa", "valor": "0.0
 | `valor` | Taxa do dia em %, texto com 6 casas | `daily_rate_pct` DECIMAL(12,8) |
 | — | 1 + taxa/100, calculado em `Decimal` | `daily_factor` DECIMAL(20,16) |
 
-Contrato em `finflow.contracts.cdi`: item fora de `{"data", "valor"}` (texto), data inexistente, taxa com mais de 8 casas ou data repetida → `MalformedCdiSeriesError`.
+Contrato em `finflow.contracts.cdi`: item fora de `{"data", "valor"}` (texto), data inexistente, taxa fora de `[0-9]{1,4}(\.[0-9]{1,8})?` (sem sinal, expoente ou mais de 8 casas) ou data repetida → `MalformedCdiSeriesError`.
 
 **Medido (6 competências: 2020-12, 2023-11, 2023-12, 2026-09, 2026-10, 2026-11):** 121 dias com taxa, nenhum arquivo ilegível, nenhum sábado ou domingo publicado. Taxa entre 0.00746900 % a.d. (2020-12) e 0.05166000 % a.d. (2026-09). Dias úteis sem taxa: 2020-12-25, 2023-11-02, 2023-11-15, 2023-12-25, 2026-09-07, 2026-10-12, 2026-11-02 e 2026-11-20 — todos feriados nacionais. Última data publicada na extração: 2026-11-26.
 
