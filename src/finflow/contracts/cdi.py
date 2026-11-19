@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Context, Decimal
 
 from finflow.common.errors import MalformedCdiSeriesError
 
@@ -20,7 +20,9 @@ RATE_SCALE = 8
 FACTOR_SCALE = 16
 RATE_QUANTUM = Decimal(1).scaleb(-RATE_SCALE)
 FACTOR_QUANTUM = Decimal(1).scaleb(-FACTOR_SCALE)
-RATE_INTEGER_LIMIT = Decimal(10) ** (RATE_PRECISION - RATE_SCALE)
+RATE_INTEGER_DIGITS = RATE_PRECISION - RATE_SCALE
+# [0-9] e não \d: \d também casa dígitos de outros alfabetos, que o Decimal aceitaria.
+RATE_TEXT_PATTERN = re.compile(rf"[0-9]{{1,{RATE_INTEGER_DIGITS}}}(\.[0-9]{{1,{RATE_SCALE}}})?")
 PERCENT = Decimal(100)
 # Mesma precisão do DECIMAL(38, ...) dos cálculos intermediários (BR-NUM-03).
 CALCULATION_CONTEXT = Context(prec=38, rounding=ROUND_HALF_EVEN)
@@ -63,7 +65,7 @@ def daily_factor_from_rate(daily_rate_pct: Decimal) -> Decimal:
     factor = CALCULATION_CONTEXT.add(
         Decimal(1), CALCULATION_CONTEXT.divide(daily_rate_pct, PERCENT)
     )
-    # Com a taxa limitada a 8 casas, o fator tem no máximo 10 e cabe exato em 16:
+    # Com a taxa limitada a 8 casas, o fator tem no máximo 10 casas decimais e cabe exato em 16:
     # o quantize só fixa a escala, não arredonda nada.
     return factor.quantize(FACTOR_QUANTUM, context=CALCULATION_CONTEXT)
 
@@ -82,23 +84,13 @@ def _parse_date(raw_date: object, position: int) -> date:
 def _parse_rate(raw_rate: object, position: int) -> Decimal:
     if not isinstance(raw_rate, str):
         raise MalformedCdiSeriesError(f"taxa deveria vir como texto: {raw_rate!r}", position)
-    try:
-        rate = Decimal(raw_rate.strip())
-    except InvalidOperation as error:
-        raise MalformedCdiSeriesError(f"taxa não numérica: {raw_rate!r}", position) from error
-    if not rate.is_finite():
-        raise MalformedCdiSeriesError(f"taxa não finita: {raw_rate!r}", position)
-    if not _fits_rate_precision(rate):
-        # Sem arredondar na entrada (BR-NUM-02): o valor fora do contrato precisa aparecer.
-        raise MalformedCdiSeriesError(f"taxa não cabe em DECIMAL(12,8): {raw_rate!r}", position)
-    return rate.quantize(RATE_QUANTUM)
-
-
-def _fits_rate_precision(rate: Decimal) -> bool:
-    # Zeros à direita ("0.0507880000") não contam como casas decimais de verdade.
-    exponent = rate.normalize().as_tuple().exponent
-    has_allowed_scale = isinstance(exponent, int) and exponent >= -RATE_SCALE
-    return has_allowed_scale and abs(rate) < RATE_INTEGER_LIMIT
+    # Valido o texto antes do Decimal, que aceitaria expoente, sinal, "_" e NaN.
+    # Fora do formato não arredondo nem corto (BR-NUM-02): o valor precisa aparecer no erro.
+    if not RATE_TEXT_PATTERN.fullmatch(raw_rate):
+        raise MalformedCdiSeriesError(
+            f"taxa fora do formato DECIMAL(12,8) sem sinal: {raw_rate!r}", position
+        )
+    return Decimal(raw_rate).quantize(RATE_QUANTUM, context=CALCULATION_CONTEXT)
 
 
 def _reject_repeated_dates(rates: list[CdiDailyRate]) -> None:

@@ -31,7 +31,7 @@ def test_br_num_01_daily_factor_has_fixed_scale_of_sixteen_places() -> None:
 
 
 def test_br_num_01_rate_keeps_contract_scale_of_eight_places() -> None:
-    (rate,) = parse_cdi_series(b'[{"data":"02/01/2026","valor":"0.0507880000"}]')
+    (rate,) = parse_cdi_series(b'[{"data":"02/01/2026","valor":"0.050788"}]')
 
     assert str(rate.daily_rate_pct) == "0.05078800"
 
@@ -45,11 +45,19 @@ def test_accepts_empty_series_for_period_without_business_days() -> None:
     [
         ({"data": "2023-12-01", "valor": "0.045513"}, "dd/mm/aaaa"),
         ({"data": "31/02/2023", "valor": "0.045513"}, "inexistente"),
-        ({"data": "01/12/2023", "valor": "abc"}, "não numérica"),
-        ({"data": "01/12/2023", "valor": "NaN"}, "não finita"),
         ({"data": "01/12/2023", "valor": 0.045513}, "texto"),
+        ({"data": "01/12/2023", "valor": "abc"}, "DECIMAL(12,8)"),
+        ({"data": "01/12/2023", "valor": "NaN"}, "DECIMAL(12,8)"),
         ({"data": "01/12/2023", "valor": "0.123456789"}, "DECIMAL(12,8)"),
+        ({"data": "01/12/2023", "valor": "0.0507880000"}, "DECIMAL(12,8)"),
         ({"data": "01/12/2023", "valor": "10000"}, "DECIMAL(12,8)"),
+        ({"data": "01/12/2023", "valor": "5E-2"}, "DECIMAL(12,8)"),
+        ({"data": "01/12/2023", "valor": "-0.04"}, "DECIMAL(12,8)"),
+        ({"data": "01/12/2023", "valor": "+0.04"}, "DECIMAL(12,8)"),
+        ({"data": "01/12/2023", "valor": "0.0_4"}, "DECIMAL(12,8)"),
+        ({"data": "01/12/2023", "valor": " 0.04"}, "DECIMAL(12,8)"),
+        ({"data": "01/12/2023", "valor": ".04"}, "DECIMAL(12,8)"),
+        ({"data": "01/12/2023", "valor": "٠.04"}, "DECIMAL(12,8)"),
         ({"data": "01/12/2023"}, "'data' e 'valor'"),
         ({"data": "01/12/2023", "valor": "0.04", "extra": "1"}, "'data' e 'valor'"),
         ("01/12/2023;0.045513", "'data' e 'valor'"),
