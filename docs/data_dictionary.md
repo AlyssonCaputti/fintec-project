@@ -1,6 +1,6 @@
 # Dicionário de dados
 
-Valores medidos nos arquivos reais em 2026-11-29 ([perfil completo](profiling/fund_daily_report.md)). Tipos de origem conforme os dicionários oficiais da CVM (`.../META/`).
+Valores medidos nos arquivos reais em 2026-11-29 (perfis completos: [informe diário](profiling/fund_daily_report.md), [cadastro](profiling/registry_report.md), [CDI](profiling/cdi_report.md)). Tipos de origem conforme os dicionários oficiais da CVM (`.../META/`).
 
 ## Fonte: informe diário (`fund_daily_report`, `fund_daily_report_history`)
 
@@ -32,11 +32,85 @@ API SGS do Banco Central, série 12. JSON `[{"data": "dd/mm/aaaa", "valor": "0.0
 | Campo | Descrição | Coluna na Silver |
 |---|---|---|
 | `data` | Data de referência (dd/mm/aaaa) | `rate_date` |
-| `valor` | Taxa do dia em % | `daily_rate_pct` |
+| `valor` | Taxa do dia em %, texto com 6 casas | `daily_rate_pct` DECIMAL(12,8) |
+| — | 1 + taxa/100, calculado em `Decimal` | `daily_factor` DECIMAL(20,16) |
+
+Contrato em `finflow.contracts.cdi`: item fora de `{"data", "valor"}` (texto), data inexistente, taxa com mais de 8 casas ou data repetida → `MalformedCdiSeriesError`.
+
+**Medido (6 competências: 2020-12, 2023-11, 2023-12, 2026-09, 2026-10, 2026-11):** 121 dias com taxa, nenhum arquivo ilegível, nenhum sábado ou domingo publicado. Taxa entre 0.00746900 % a.d. (2020-12) e 0.05166000 % a.d. (2026-09). Dias úteis sem taxa: 2020-12-25, 2023-11-02, 2023-11-15, 2023-12-25, 2026-09-07, 2026-10-12, 2026-11-02 e 2026-11-20 — todos feriados nacionais. Última data publicada na extração: 2026-11-26.
 
 ## Fonte: cadastro (`fund_registry`, `legacy_fund_registry`, `legacy_fund_registry_history`)
 
-`registro_fundo_classe.zip` traz três CSVs (`registro_fundo.csv`, `registro_classe.csv`, `registro_subclasse.csv`) ligados por `ID_Registro_Fundo` e `ID_Registro_Classe`. CNPJ sem máscara. `cad_fi.csv` traz os fundos ainda não adaptados à RCVM 175, com CNPJ mascarado. Detalhamento de colunas na Fase 3, quando o cadastro entra na Silver.
+Todos os CSVs: separador `;`, latin-1; nenhuma linha com número de colunas diferente do cabeçalho. Layout detectado pelo cabeçalho exato em `finflow.contracts.registry_layouts` (BR-LAY-01). "Vazios" = linhas com a coluna em branco na versão perfilada.
+
+### `registro_fundo_classe.zip` (RCVM 175, `fund_registry`)
+
+Três CSVs ligados por `ID_Registro_Fundo` (1:N classes) e `ID_Registro_Classe` (1:N subclasses). CNPJ sem máscara.
+
+**`registro_fundo.csv`** (layout `RCVM175_FUND`, 91.358 linhas, 21 colunas)
+
+| Coluna | Papel / observação medida | Vazios |
+|---|---|---:|
+| `ID_Registro_Fundo` | chave do fundo; **repete**: 90.204 IDs para 91.358 linhas | 0 |
+| `CNPJ_Fundo` | 82.421 CNPJs distintos (há CNPJ com mais de um ID); 1 com dígito inválido | 0 |
+| `Codigo_CVM`, `Tipo_Fundo`, `Denominacao_Social`, `Data_Registro`, `Data_Inicio_Situacao` | atributos | 0 |
+| `Situacao` | Cancelado 53.305 · Em Funcionamento Normal 34.592 · Fase Pré-Operacional 2.503 · Em Liquidação 943 · outros 15 | 0 |
+| `Data_Constituicao` | | 752 |
+| `Data_Cancelamento` | | 38.053 |
+| `Data_Adaptacao_RCVM175` | | 46.011 |
+| `Data_Inicio_Exercicio_Social`, `Data_Fim_Exercicio_Social` | | 18.735 |
+| `Patrimonio_Liquido`, `Data_Patrimonio_Liquido` | | 22.944 |
+| `Diretor` | pessoa física — não segue para Silver/Gold (BR-LGPD-02) | 27.617 |
+| `CNPJ_Administrador`, `Administrador` | | 25.945 |
+| `Tipo_Pessoa_Gestor` | PJ 64.677 · PF 226 | 26.455 |
+| `CPF_CNPJ_Gestor` | CPF quando PF → HMAC na Silver (BR-LGPD-01) | 26.455 |
+| `Gestor` | nome; de PF não segue para Silver/Gold | 26.455 |
+
+As 1.154 linhas com ID repetido diferem da primeira linha do ID em `CPF_CNPJ_Gestor`/`Gestor` (1.140) e `Tipo_Pessoa_Gestor` (4); 14 são idênticas. Ou seja, o arquivo traz **uma linha por fundo × gestor**: a Silver precisa tratar gestor como relação 1:N, não como atributo único do fundo.
+
+**`registro_classe.csv`** (layout `RCVM175_CLASS`, 37.202 linhas, 30 colunas)
+
+| Coluna | Papel / observação medida | Vazios |
+|---|---|---:|
+| `ID_Registro_Fundo` | referência ao fundo; nenhuma classe sem fundo | 0 |
+| `ID_Registro_Classe` | chave; 37.198 distintos (4 repetidos: 1 idêntico, 2 mudam custodiante, 1 muda controlador) | 0 |
+| `CNPJ_Classe` | 37.190 distintos, nenhum inválido | 0 |
+| `Situacao` | Em Funcionamento Normal 33.904 · Fase Pré-Operacional 2.437 · Em Liquidação 824 · Cancelado 37 | 0 |
+| `Classificacao`, `Classe_Cotas`, `Classificacao_Anbima`, `Indicador_Desempenho`, `Tributacao_Longo_Prazo`, `Permitido_Aplicacao_CemPorCento_Exterior`, `Publico_Alvo` | atributos de classificação | 10.391 a 11.540 |
+| `Entidade_Investimento` | | 27.210 |
+| `Exclusivo` / `Forma_Condominio` | | 8.313 / 3.952 |
+| `Patrimonio_Liquido`, `Data_Patrimonio_Liquido` | | 3.045 |
+| `CNPJ_Controlador`, `Controlador` | | 10.275 |
+| `CNPJ_Auditor`, `Auditor` / `CNPJ_Custodiante`, `Custodiante`, `Classe_ESG` | | 406 / 385 |
+| `Codigo_CVM`, `Data_Registro`, `Data_Inicio`, `Tipo_Classe`, `Denominacao_Social`, `Data_Inicio_Situacao` | | 0 |
+| `Data_Constituicao` | | 8 |
+
+**`registro_subclasse.csv`** (layout `RCVM175_SUBCLASS`, 12.039 linhas, 14 colunas)
+
+| Coluna | Papel / observação medida | Vazios |
+|---|---|---:|
+| `ID_Registro_Classe` | referência à classe; nenhuma subclasse sem classe | 0 |
+| `ID_Subclasse` | chave; 12.039 distintos, sem repetição | 0 |
+| `Situacao` | Em Funcionamento Normal 6.720 · Fase Pré-Operacional 4.864 · Em Liquidação 256 · Em Análise 198 · Cancelado 1 | 0 |
+| `Codigo_CVM` | | 179 |
+| `Publico_Alvo`, `Exclusivo_INR` | | 500 |
+| `Previdenciario`, `Exclusivo_Previdencia_Complementar` | | 563 |
+| `Exclusivo` | | 2 |
+| `Data_Constituicao`, `Data_Inicio`, `Denominacao_Social`, `Data_Inicio_Situacao`, `Forma_Condominio` | | 0 |
+
+**Hierarquia medida:** 0 classes sem fundo, 0 subclasses sem classe; 53.080 fundos sem nenhuma classe e 32.578 classes sem subclasse (hipótese a confirmar na Fase 3: fundo cancelado antes da RCVM 175 não ganhou classe, e subclasse é opcional).
+
+### `cad_fi.csv` (não adaptados, `legacy_fund_registry`)
+
+Layout `LEGACY_FUND`, 46.805 linhas, 41 colunas (`TP_FUNDO`, `CNPJ_FUNDO`, `DENOM_SOCIAL`, datas `DT_*`, `SIT`, `CLASSE`, `CLASSE_ANBIMA`, taxas, `VL_PATRIM_LIQ`, `DIRETOR`, administrador, `PF_PJ_GESTOR`/`CPF_CNPJ_GESTOR`/`GESTOR`, auditor, custodiante, controlador). CNPJ **com máscara** em todas as linhas; 41.102 CNPJs distintos, nenhum inválido. `SIT`: CANCELADA 46.591, LIQUIDAÇÃO 101, FASE PRÉ-OPERACIONAL 71, EM FUNCIONAMENTO NORMAL 21, outros 21. Gestor: PJ 19.718, PF 47, vazio 27.040.
+
+O mesmo CNPJ aparece com tipos diferentes, e mesmo `(TP_FUNDO, CNPJ_FUNDO)` repete em 527 linhas, que diferem da primeira em gestor (370), auditor (112), código CVM e data de cancelamento (96) entre outras: são registros distintos do mesmo CNPJ, não cópias (nenhuma linha idêntica).
+
+### `cad_fi_hist.zip` (histórico ICVM 555, `legacy_fund_registry_history`)
+
+19 CSVs, todos `CNPJ_FUNDO;DT_REG;<atributo>;DT_INI_*;DT_FIM_*` (os de taxa, `taxa_adm` e `taxa_perfm`, não têm `DT_FIM_*`; `exerc_social` só tem as datas). CNPJ com máscara, nenhum inválido. Volume: de 42.985 (`publico_alvo`) a 508.841 linhas (`exerc_social`); 61.818 fundos distintos em `sit` e `denom_social`. `DT_FIM_*` vazio indica, a princípio, vigência aberta no fim da série.
+
+Chave `(CNPJ_FUNDO, DT_INI_*)` repete em 15 dos 19 membros; o maior caso é `denom_social` (5.872 repetições, 4.899 delas com `DT_FIM_DENOM_SOCIAL` diferente) e `gestor` (1.418, mudando o gestor). O SCD2 da Fase 3 não pode assumir uma linha por início de vigência. `gestor`: PJ 99.809, PF 566. `diretor_resp` só traz nome de pessoa física (BR-LGPD-02).
 
 ## Banco de controle (`data/ops/control.sqlite3`)
 
