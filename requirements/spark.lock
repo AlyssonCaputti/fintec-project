@@ -1,0 +1,52 @@
+anyio==4.16.0
+    # via
+    #   -c requirements/dev.lock
+    #   httpx
+certifi==2026.11.20
+    # via
+    #   -c requirements/dev.lock
+    #   httpcore
+    #   httpx
+delta-spark==3.2.1
+    # via finflow (pyproject.toml)
+h11==0.16.0
+    # via
+    #   -c requirements/dev.lock
+    #   httpcore
+httpcore==1.0.9
+    # via
+    #   -c requirements/dev.lock
+    #   httpx
+httpx==0.29.0
+    # via
+    #   -c requirements/dev.lock
+    #   finflow (pyproject.toml)
+idna==3.20
+    # via
+    #   -c requirements/dev.lock
+    #   anyio
+    #   httpx
+importlib-metadata==10.2.0
+    # via delta-spark
+lazy-importer==0.1.0
+    # via importlib-metadata
+py4j==0.10.9.9
+    # via pyspark
+pyspark==3.5.10
+    # via
+    #   finflow (pyproject.toml)
+    #   delta-spark
+pyyaml==6.0.4
+    # via
+    #   -c requirements/dev.lock
+    #   finflow (pyproject.toml)
+typing-extensions==4.16.0
+    # via
+    #   -c requirements/dev.lock
+    #   anyio
+tzdata==2026.6
+    # via
+    #   -c requirements/dev.lock
+    #   finflow (pyproject.toml)
+zipp==4.1.2
+    # via importlib-metadata

@@ -9,7 +9,17 @@ endif
 PYTHON := $(VENV_BIN)/python
 LOCK_FILE := requirements/dev.lock
 
+# Spark roda só no WSL/Linux (ADR-0001); no Windows os alvos abaixo delegam para o WSL.
+WSL_DISTRIBUTION ?= Ubuntu
+ifeq ($(OS),Windows_NT)
+	SPARK_SHELL := wsl -d $(WSL_DISTRIBUTION) --cd "$(CURDIR)" -- bash
+else
+	SPARK_SHELL := bash
+endif
+SPARK_RUN := $(SPARK_SHELL) scripts/spark/run.sh
+
 .PHONY: setup lock lint format test security extract profile clean
+.PHONY: setup-spark lock-spark test-spark
 
 setup:
 	$(BOOTSTRAP_PYTHON) -m venv .venv
@@ -30,7 +40,7 @@ format:
 	$(PYTHON) -m ruff format src tests
 
 test:
-	$(PYTHON) -m pytest -m "not network"
+	$(PYTHON) -m pytest -m "not network and not spark"
 
 security:
 	$(PYTHON) -m bandit -q -c pyproject.toml -r src
@@ -41,6 +51,15 @@ extract:
 
 profile:
 	$(PYTHON) -m finflow.profiling $(ARGS)
+
+setup-spark:
+	$(SPARK_SHELL) scripts/spark/setup_spark.sh
+
+lock-spark:
+	$(SPARK_SHELL) scripts/spark/lock_spark.sh
+
+test-spark:
+	$(SPARK_RUN) -m pytest -m spark $(ARGS)
 
 clean:
 	$(PYTHON) -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('.pytest_cache', '.ruff_cache', 'build')]"

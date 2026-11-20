@@ -25,6 +25,11 @@ dev = [
     "pip-audit>=2.7,<3.0",
     "bandit>=1.7,<2.0",
 ]
+# Só no WSL/Linux (ADR-0001); versões fixadas após o teste de fumaça em requirements/spark.lock.
+spark = [
+    "pyspark>=3.5,<3.6",
+    "delta-spark>=3.2,<3.3",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -65,6 +70,7 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = [
     "network: acessa a internet de verdade (fora da suíte padrão)",
+    "spark: precisa de PySpark + Java; roda no WSL com make test-spark",
 ]
 
 [tool.bandit]

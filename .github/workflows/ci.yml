@@ -37,7 +37,7 @@ jobs:
           python -m ruff format --check src tests
 
       - name: Testes
-        run: python -m pytest -m "not network" --cov=finflow --cov-report=term-missing
+        run: python -m pytest -m "not network and not spark" --cov=finflow --cov-report=term-missing
 
       - name: Segurança do código
         run: python -m bandit -q -c pyproject.toml -r src

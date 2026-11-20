@@ -29,10 +29,18 @@ class HttpSettings:
 
 
 @dataclass(frozen=True)
+class SparkSettings:
+    app_name: str
+    master: str
+    options: dict[str, str]
+
+
+@dataclass(frozen=True)
 class Settings:
     environment: str
     data_directory: Path
     http: HttpSettings
+    spark: SparkSettings
 
     @property
     def landing_directory(self) -> Path:
@@ -41,6 +49,14 @@ class Settings:
     @property
     def control_database_path(self) -> Path:
         return self.data_directory / "ops" / "control.sqlite3"
+
+    @property
+    def lakehouse_directory(self) -> Path:
+        return self.data_directory / "lakehouse"
+
+    @property
+    def staging_directory(self) -> Path:
+        return self.data_directory / "staging"
 
 
 def load_settings(environment: str | None = None) -> Settings:
@@ -63,6 +79,29 @@ def _build_settings(environment: str, raw_config: dict[str, Any]) -> Settings:
             os.environ.get(DATA_DIRECTORY_VARIABLE) or raw_config["data_directory"]
         )
         http_settings = HttpSettings(**raw_config["http"])
+        spark_settings = _build_spark_settings(raw_config["spark"])
     except (KeyError, TypeError) as error:
         raise ConfigurationError(f"configuração inválida para '{environment}': {error}") from error
-    return Settings(environment=environment, data_directory=data_directory, http=http_settings)
+    return Settings(
+        environment=environment,
+        data_directory=data_directory,
+        http=http_settings,
+        spark=spark_settings,
+    )
+
+
+def _build_spark_settings(raw_spark_config: dict[str, Any]) -> SparkSettings:
+    raw_options = raw_spark_config.get("options") or {}
+    options = {str(name): _as_spark_option_text(value) for name, value in raw_options.items()}
+    return SparkSettings(
+        app_name=raw_spark_config["app_name"],
+        master=raw_spark_config["master"],
+        options=options,
+    )
+
+
+def _as_spark_option_text(value: Any) -> str:
+    # O Spark só aceita texto nas opções; o YAML entregaria 2 como int e false como bool.
+    if isinstance(value, bool):
+        return str(value).lower()
+    return str(value)

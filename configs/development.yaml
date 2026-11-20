@@ -8,3 +8,21 @@ http:
   # Pausa entre arquivos para não sobrecarregar o portal da CVM.
   pause_between_requests_seconds: 0.5
   user_agent: "finflow-data-pipeline/0.1"
+
+# Limites do ADR-0001: o WSL tem ~1,8 GB de RAM, então tudo aqui é pensado para caber nisso.
+spark:
+  app_name: finflow
+  master: "local[2]"
+  options:
+    spark.driver.memory: 1g
+    # O WSL caiu no modo de rede "Consomme" e o hostname não resolve; prendo tudo no loopback.
+    spark.driver.bindAddress: 127.0.0.1
+    spark.driver.host: 127.0.0.1
+    spark.sql.shuffle.partitions: "2"
+    spark.sql.session.timeZone: UTC
+    spark.ui.enabled: "false"
+    spark.ui.showConsoleProgress: "false"
+    # Com as 50 partições padrão, ler o log do Delta custava minutos em uma tabela de 3 linhas.
+    spark.databricks.delta.snapshotPartitions: "1"
+    # Row group menor reduz o buffer de cada tarefa de escrita Parquet.
+    spark.hadoop.parquet.block.size: "33554432"

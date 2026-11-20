@@ -14,6 +14,12 @@ http:
   backoff_max_seconds: 5
   pause_between_requests_seconds: 0
   user_agent: "test-agent"
+spark:
+  app_name: finflow-test
+  master: "local[1]"
+  options:
+    spark.sql.shuffle.partitions: 2
+    spark.ui.enabled: false
 """
 
 
@@ -33,6 +39,19 @@ def test_loads_settings_from_environment_yaml(config_directory: Path) -> None:
     assert settings.data_directory == Path("data")
     assert settings.http.max_attempts == 3
     assert settings.control_database_path == Path("data/ops/control.sqlite3")
+    assert settings.lakehouse_directory == Path("data/lakehouse")
+
+
+def test_spark_options_are_read_as_text(config_directory: Path) -> None:
+    (config_directory / "test.yaml").write_text(VALID_CONFIG, encoding="utf-8")
+
+    settings = load_settings("test")
+
+    assert settings.spark.master == "local[1]"
+    assert settings.spark.options == {
+        "spark.sql.shuffle.partitions": "2",
+        "spark.ui.enabled": "false",
+    }
 
 
 def test_data_directory_can_be_overridden_by_environment_variable(
