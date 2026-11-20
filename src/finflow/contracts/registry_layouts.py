@@ -276,11 +276,12 @@ HIERARCHY_PARENT_KEY_COLUMNS = frozenset(
 )
 
 _LAYOUT_BY_COLUMNS = {layout.columns: layout for layout in REGISTRY_LAYOUTS}
+KNOWN_COLUMN_NAMES = frozenset(column for layout in REGISTRY_LAYOUTS for column in layout.columns)
 
 
 def detect_registry_layout(header_line: str) -> RegistryLayout:
     columns = tuple(column.strip() for column in header_line.strip().split(SOURCE_DELIMITER))
     layout = _LAYOUT_BY_COLUMNS.get(columns)
     if layout is None:
-        raise UnknownLayoutError(header_line)
+        raise UnknownLayoutError(header_line, KNOWN_COLUMN_NAMES)
     return layout

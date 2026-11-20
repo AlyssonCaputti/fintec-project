@@ -1,9 +1,6 @@
 """Hierarquia de exceções do projeto."""
 
-import re
-
 DEFAULT_SOURCE_DELIMITER = ";"
-IDENTIFIER_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 OMITTED_VALUE_PLACEHOLDER = "<valor omitido>"
 
 
@@ -44,23 +41,28 @@ class DownloadFailedError(FinFlowError):
 
 
 class UnknownLayoutError(FinFlowError):
-    """Cabeçalho de arquivo que não corresponde a nenhum contrato conhecido (BR-LAY-01)."""
+    """Cabeçalho de arquivo que não corresponde a nenhum contrato conhecido (BR-LAY-01).
 
-    def __init__(self, header_line: str, delimiter: str = DEFAULT_SOURCE_DELIMITER) -> None:
-        columns = header_line.strip().split(delimiter) if header_line.strip() else []
-        safe_columns = ", ".join(_identifier_or_placeholder(column) for column in columns)
+    Sem cabeçalho, a "primeira linha" é um registro de verdade e pode ter CPF ou nome de
+    pessoa física (BR-LGPD-03). Por isso a mensagem só mostra nomes que já existem em algum
+    contrato; qualquer outro valor, mesmo de uma palavra só, vira marcador.
+    """
+
+    def __init__(
+        self,
+        header_line: str,
+        known_column_names: frozenset[str] = frozenset(),
+        delimiter: str = DEFAULT_SOURCE_DELIMITER,
+    ) -> None:
+        columns = [column.strip() for column in header_line.strip().split(delimiter)]
+        columns = columns if header_line.strip() else []
+        safe_columns = ", ".join(
+            column if column in known_column_names else OMITTED_VALUE_PLACEHOLDER
+            for column in columns
+        )
         super().__init__(f"layout desconhecido: {len(columns)} colunas [{safe_columns}]")
         # Fica só em memória para depuração; nunca entra na mensagem, que vai para log e relatório.
         self.header_line = header_line
-
-
-def _identifier_or_placeholder(column: str) -> str:
-    # Sem cabeçalho, a "primeira linha" é um registro de verdade e pode ter CPF ou nome de
-    # pessoa física (BR-LGPD-03); só deixo passar o que tem cara de nome de coluna.
-    stripped_column = column.strip()
-    if IDENTIFIER_PATTERN.fullmatch(stripped_column):
-        return stripped_column
-    return OMITTED_VALUE_PLACEHOLDER
 
 
 class UnexpectedNotModifiedError(FinFlowError):

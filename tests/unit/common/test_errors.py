@@ -28,12 +28,28 @@ def test_br_lgpd_03_unknown_layout_message_omits_first_line_values() -> None:
     assert error.header_line.startswith(HEADERLESS_FIRST_LINE)
 
 
-def test_br_lay_01_unknown_layout_message_keeps_column_names() -> None:
-    error = UnknownLayoutError("CNPJ_FUNDO;DT_COMPTC;Coluna Nova;VL_QUOTA")
+KNOWN_COLUMNS = frozenset({"CNPJ_FUNDO", "DT_COMPTC", "VL_QUOTA"})
+
+
+def test_br_lay_01_unknown_layout_message_keeps_known_column_names() -> None:
+    error = UnknownLayoutError("CNPJ_FUNDO;DT_COMPTC;COLUNA_NOVA;VL_QUOTA", KNOWN_COLUMNS)
 
     assert str(error) == (
         "layout desconhecido: 4 colunas [CNPJ_FUNDO, DT_COMPTC, <valor omitido>, VL_QUOTA]"
     )
+
+
+def test_br_lgpd_03_single_word_name_is_omitted_even_if_it_looks_like_a_column() -> None:
+    error = UnknownLayoutError("00.017.024/0001-53;MARIA;DT_COMPTC", KNOWN_COLUMNS)
+
+    assert "MARIA" not in str(error)
+    assert "DT_COMPTC" in str(error)
+
+
+def test_without_known_columns_every_value_is_omitted() -> None:
+    error = UnknownLayoutError("CNPJ_FUNDO;DT_COMPTC")
+
+    assert str(error) == "layout desconhecido: 2 colunas [<valor omitido>, <valor omitido>]"
 
 
 def test_unknown_layout_message_for_empty_header() -> None:

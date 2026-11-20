@@ -39,13 +39,14 @@ LAYOUT_COLUMNS: dict[FundDailyLayout, tuple[str, ...]] = {
 }
 
 _LAYOUT_BY_COLUMNS = {columns: layout for layout, columns in LAYOUT_COLUMNS.items()}
+KNOWN_COLUMN_NAMES = frozenset(column for columns in LAYOUT_COLUMNS.values() for column in columns)
 
 
 def detect_layout(header_line: str) -> FundDailyLayout:
     columns = tuple(column.strip() for column in header_line.strip().split(SOURCE_DELIMITER))
     layout = _LAYOUT_BY_COLUMNS.get(columns)
     if layout is None:
-        raise UnknownLayoutError(header_line)
+        raise UnknownLayoutError(header_line, KNOWN_COLUMN_NAMES)
     return layout
 
 
