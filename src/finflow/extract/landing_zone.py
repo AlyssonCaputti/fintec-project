@@ -1,21 +1,12 @@
 """Landing imutável: cada versão de arquivo é gravada uma única vez, nomeada pelo SHA-256."""
 
-import hashlib
 import uuid
 from pathlib import Path
 
+from finflow.common.hashing import sha256_of_file
 from finflow.extract.sources import SourceFile
 
 INCOMING_DIRECTORY_NAME = ".incoming"
-HASH_CHUNK_SIZE_BYTES = 1024 * 1024
-
-
-def sha256_of_file(file_path: Path) -> str:
-    content_hash = hashlib.sha256()
-    with file_path.open("rb") as stored_file:
-        while chunk := stored_file.read(HASH_CHUNK_SIZE_BYTES):
-            content_hash.update(chunk)
-    return content_hash.hexdigest()
 
 
 class LandingZone:
