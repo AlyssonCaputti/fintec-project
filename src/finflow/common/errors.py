@@ -77,3 +77,20 @@ class MalformedCdiSeriesError(FinFlowError):
         super().__init__(f"série do CDI malformada{location}: {reason}")
         self.reason = reason
         self.entry_position = entry_position
+
+
+class CorruptedArchiveError(FinFlowError):
+    """ZIP que não abre ou cujo conteúdo não confere (truncado, CRC inválido, sem CSV)."""
+
+    def __init__(self, archive_name: str, reason: str) -> None:
+        super().__init__(f"ZIP corrompido {archive_name}: {reason}")
+        self.archive_name = archive_name
+        self.reason = reason
+
+
+class LandingIntegrityError(FinFlowError):
+    """Arquivo da landing ausente ou com SHA-256 diferente do registrado na extração."""
+
+
+class BronzeWriteError(FinFlowError):
+    """A escrita na Bronze falhou ou não fechou a contagem; a versão não avança (BR-RUN-03)."""

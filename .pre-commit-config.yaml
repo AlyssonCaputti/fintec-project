@@ -8,8 +8,11 @@ repos:
       - id: check-merge-conflict
       - id: check-yaml
       - id: check-toml
+      # As fixtures guardam os bytes originais da CVM, com CRLF.
       - id: end-of-file-fixer
+        exclude: ^tests/fixtures/
       - id: trailing-whitespace
+        exclude: ^tests/fixtures/
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6

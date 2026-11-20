@@ -1,0 +1,45 @@
+{
+  "description": "Amostras reais do informe diário da CVM (primeiras linhas de cada arquivo), com falhas injetadas só onde indicado. Bytes originais: latin-1, separador ';', fim de linha CRLF.",
+  "fixtures": [
+    {
+      "file": "inf_diario_fi_202003.csv",
+      "derived_from": "inf_diario_fi_2020.zip / inf_diario_fi_202003.csv",
+      "expected_layout": "V0_HISTORY",
+      "data_rows": 4,
+      "injected_failure": null
+    },
+    {
+      "file": "inf_diario_fi_202004.csv",
+      "derived_from": "inf_diario_fi_2020.zip / inf_diario_fi_202004.csv",
+      "expected_layout": "V1_FUND",
+      "data_rows": 3,
+      "injected_failure": null
+    },
+    {
+      "file": "inf_diario_fi_202312.csv",
+      "derived_from": "inf_diario_fi_202312.zip / inf_diario_fi_202312.csv",
+      "expected_layout": "V2_CLASS",
+      "data_rows": 5,
+      "injected_failure": null,
+      "note": "inclui a linha duplicada real do fundo 33.521.273/0001-30 em 2023-12-29; a Bronze guarda as duas"
+    },
+    {
+      "file": "unknown_header.csv",
+      "derived_from": "inf_diario_fi_202312.csv",
+      "expected_layout": null,
+      "data_rows": 2,
+      "injected_failure": {
+        "type": "NEW_HEADER",
+        "detail": "coluna VL_NOVO acrescentada ao fim do cabeçalho e das linhas",
+        "expected_code": "UNKNOWN_LAYOUT"
+      }
+    }
+  ],
+  "generated_failures": [
+    {
+      "type": "TRUNCATED_ZIP",
+      "detail": "ZIP montado com inf_diario_fi_202312.csv e cortado na metade dos bytes",
+      "expected_status": "FAILED"
+    }
+  ]
+}
