@@ -73,6 +73,8 @@
 | `dags/` | DAGs do Airflow | só chamadas de CLI | 6 |
 | `finflow.storage` | Resolução de caminhos local × `abfss://` | `resolve_lakehouse_path` | 7 |
 
+A interface pública é importada pelo módulo que a define (`from finflow.ops.source_file_registry import SourceFileRegistry`, `from finflow.bronze.ingestor import BronzeIngestor`); os `__init__.py` só documentam o pacote. Exceção: `finflow.spark` reexporta `build_spark_session`, seu único símbolo.
+
 ### 4.2 Regras de dependência (verificadas em `tests/architecture/`)
 
 Um pacote só importa os pacotes à sua esquerda nesta ordem de camadas:
@@ -111,6 +113,7 @@ data/
 ├── landing/<source>/<competence>/<sha256>.<ext>     imutável, endereçado por conteúdo
 │   └── .incoming/<uuid>.part                        temporários (limpos a cada execução)
 ├── ops/control.sqlite3                              banco de controle
+├── staging/bronze/<sha256>/                         CSVs descompactados de uma versão (transitório, apagado ao fim de cada versão)
 ├── lakehouse/
 │   ├── bronze/fund_daily_report/                    Delta, particionada por _competence
 │   ├── bronze/fund_registry/ ...                    Delta, particionada por _snapshot_date
@@ -129,6 +132,12 @@ data/
 | `bronze_ingestions` | uma tentativa de ingerir um CSV de uma versão de arquivo | run_id, source, competence, source_file_sha256, csv_member, layout, status {INGESTED, QUARANTINED_UNKNOWN_LAYOUT, FAILED}, rows_read, rows_written, error_message, started_at, finished_at | `(source_file_sha256, csv_member)` com status INGESTED — índice único parcial |
 | `pipeline_runs` | uma execução de pipeline | run_id, pipeline, trigger {manual, schedule, backfill}, parameters (JSON), status {RUNNING, SUCCEEDED, PARTIAL, FAILED}, started_at, finished_at | run_id |
 | `pipeline_metrics` | uma métrica de uma etapa de uma execução | run_id, step, metric_name, metric_value, recorded_at | `(run_id, step, metric_name)` |
+
+Regras de `bronze_ingestions`:
+- `csv_member` nulo = falha da versão inteira (ZIP corrompido, arquivo da landing ausente ou com hash diferente).
+- CSV vazio (sem cabeçalho) é gravado como `QUARANTINED_UNKNOWN_LAYOUT`, com `CSV vazio` em `error_message` e `EMPTY_FILE` no alerta do log.
+- `competence` é a da versão de arquivo (`2020` no ZIP anual); a partição Delta `_competence` é o mês do CSV (`2020-03`), tirado do nome do membro.
+- Versão pendente: `DOWNLOADED` em `source_files` sem nenhum CSV encerrado (`INGESTED` ou `QUARANTINED_UNKNOWN_LAYOUT`), ou com algum CSV `FAILED` que ainda não foi `INGESTED` depois. Na retomada, CSVs já encerrados são pulados.
 
 `pipeline_runs` é o único lugar em que uma linha recebe o fechamento (status final e `finished_at`) — registrado como uma segunda linha de evento, não UPDATE: `run_started` e `run_finished`.
 
@@ -176,7 +185,7 @@ Modelos e grãos na SPEC §6. Cada mart declara `meta.grain` e tem teste de unic
 | `python -m finflow.reconciliation` | `--env`, `--as-of AAAA-MM-DD` | reconcilia | `nav_reconciliation` |
 | `python -m finflow.export` | `--env` | exporta Silver | Parquet |
 
-**Códigos de saída (todas as CLIs):** `0` sucesso · `1` execução parcial (alguma unidade falhou e foi registrada) · `2` argumentos inválidos (argparse) · qualquer outro = bug, com stack trace no log.
+**Códigos de saída (todas as CLIs):** `0` sucesso · `1` execução parcial (alguma unidade falhou e foi registrada) · `2` argumentos inválidos (argparse) · `3` erro inesperado (bug), capturado só no ponto de entrada e logado com stack trace · qualquer outro = falha do processo (JVM, sinal).
 
 ### 6.2 Configuração
 
@@ -222,7 +231,11 @@ cvm_daily
 | Reconciliação | overwrite das partições afetadas | resultado idêntico |
 | Export / dbt | overwrite determinístico | resultado idêntico |
 
-Para a Bronze, a ordem é: (1) escrever o Delta com `txnAppId = sha256:csv_member` e `txnVersion` (escrita idempotente nativa do Delta, que ignora a mesma transação repetida), (2) registrar INGESTED. Uma queda entre (1) e (2) é absorvida pelo próprio Delta na reexecução.
+Para a Bronze, a ordem é: (1) um commit Delta **por CSV**, com `txnAppId = sha256:csv_member` e `txnVersion` (escrita idempotente nativa do Delta, que ignora a mesma transação repetida); (2) registro de todos os CSVs da versão em `bronze_ingestions` numa única transação SQLite. Uma queda entre (1) e (2) é absorvida pelo próprio Delta na reexecução.
+
+Limites e contratos:
+- CSV com contagem que não fecha (`rows_read ≠ rows_written`) **não** se resolve reexecutando: o commit existe e o Delta ignora a repetição. O caminho é reconstruir a Bronze em diretório novo ([runbook](runbooks/bronze.md)).
+- A Silver consome da Bronze só os CSVs com `INGESTED` em `bronze_ingestions` (filtro por `_source_file_sha256` + `_csv_member`); linhas de um commit cujo registro não chegou a existir ficam fora até a reexecução registrar.
 
 ## 8. Tratamento de erros
 
@@ -232,6 +245,9 @@ Para a Bronze, a ordem é: (1) escrever o Delta com `txnAppId = sha256:csv_membe
 | Fonte com erro definitivo | `SourceUnavailableError`, `DownloadFailedError` | FAILED no arquivo, segue |
 | Fonte instável | retry interno → `RetriesExhaustedError` | FAILED no arquivo, segue |
 | Layout desconhecido | `UnknownLayoutError` | quarentena do CSV + alerta, segue |
+| ZIP truncado, CRC inválido ou sem CSV | `CorruptedArchiveError` | FAILED da versão (`csv_member` nulo), segue |
+| Landing ausente ou com SHA-256 diferente | `LandingIntegrityError` | FAILED da versão, segue |
+| Escrita Delta falhou ou contagem não fecha | `BronzeWriteError` / verificação BR-RUN-05 | FAILED do CSV, segue; a versão volta como pendente |
 | Registro inválido | código BR-VAL | quarentena da linha, segue |
 | Exceção inesperada | qualquer outra | derruba a execução (é bug), log com stack trace |
 
@@ -256,7 +272,7 @@ Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
 |---|---|---|---|
 | Unitário | `tests/unit/` | funções puras, contratos, regras BR | Windows e CI (padrão) |
 | Integração sem Spark | `tests/integration/` | extração ponta a ponta com servidor HTTP falso | Windows e CI (padrão) |
-| Integração Spark | `tests/spark/` (`@pytest.mark.spark`) | Bronze, Silver, reconciliação com fixtures pequenas | WSL e CI |
+| Integração Spark | `tests/spark/` (`@pytest.mark.spark`) | Bronze, Silver, reconciliação com fixtures pequenas | WSL (`make test-spark`) e CI (job `spark`: Temurin 17 + `requirements/spark.lock`, sem scripts do WSL) |
 | Arquitetura | `tests/architecture/` | regras de dependência da §4.2 | padrão |
 | Falhas | fixtures BR-FIX + manifesto | cada falha injetada detectada com o código esperado | Spark |
 | Rede real | `@pytest.mark.network` | contrato com as fontes reais | manual |
@@ -285,15 +301,15 @@ Gates: lint, formatação, testes padrão, bandit, pip-audit, gitleaks — todos
 |---|---|---|
 | BR-SRC-01..06 | `extract.http_downloader`, `extract.landing_zone`, `extract.source_extractor`, `extract.sources` | `tests/unit/extract/*`, `tests/integration/test_source_extractor.py` |
 | BR-RUN-01..02 | `common.logging`, `extract.source_extractor` | `test_logging.py`, `test_source_extractor.py` |
-| BR-RUN-03..05 | `bronze`, `ops` | `tests/spark/bronze/*` (Fase 2) |
+| BR-RUN-03..05 | `bronze.ingestor`, `bronze.delta_writer`, `ops.bronze_ingestion_registry` | `tests/unit/bronze/test_ingestor.py`, `tests/unit/ops/test_bronze_ingestion_registry.py`, `tests/spark/bronze/test_bronze_delta.py`, `tests/spark/bronze/test_bronze_cli.py` |
 | BR-NUM-01..02 (CDI) | `contracts.cdi` | `test_cdi.py`, `test_cdi_profiler.py` |
-| BR-LAY-01..05 | `contracts.fund_daily_layouts`, `contracts.registry_layouts`, `bronze` | `test_fund_daily_layouts.py`, `test_fund_daily_profiler.py`, `test_registry_layouts.py`, `test_registry_profiler.py`, `test_errors.py`, Spark (Fase 2) |
+| BR-LAY-01..05 | `contracts.fund_daily_layouts`, `contracts.registry_layouts`, `bronze.staging`, `bronze.delta_writer` | `test_fund_daily_layouts.py`, `test_fund_daily_profiler.py`, `test_registry_layouts.py`, `test_registry_profiler.py`, `test_errors.py`; Bronze: `tests/unit/bronze/test_staging.py` (01, 04, 05), `tests/unit/bronze/test_ingestor.py` (01), `tests/spark/bronze/test_bronze_delta.py` (04) |
 | BR-KEY-01..02 | `contracts.cnpj` | `test_cnpj.py` |
 | BR-KEY-03..04, BR-VAL, BR-CDC | `silver` | Fase 3 |
 | BR-SCD, BR-LGPD | `silver.registry`, `contracts.registry_layouts` | Fase 3 |
 | BR-REC | `reconciliation` | Fase 4 |
 | BR-MET | `dbt/models/marts` | Fase 5 |
-| BR-FIX | `tests/fixtures` | Fases 2–4 |
+| BR-FIX | `tests/fixtures` (gerador de falhas; `tests/fixtures/bronze` com manifesto) | Bronze: `test_file_level_faults_match_the_manifest_br_fix_02` (`tests/unit/bronze/test_ingestor.py`) e `test_fault_scenario_outcomes_match_the_manifest_br_fix_02` (`tests/spark/bronze/test_bronze_delta.py`); demais nas Fases 3–4 |
 | Arquitetura §4.2 | todos os pacotes | `tests/architecture/test_layering.py` |
 
 ## 15. Riscos e pontos em aberto
@@ -304,4 +320,5 @@ Gates: lint, formatação, testes padrão, bandit, pip-audit, gitleaks — todos
 | CVM mudar layout sem aviso | detecção por cabeçalho + alerta de layout desconhecido |
 | CVM remover/republicar arquivos | landing imutável + flag de chave ausente (BR-CDC-04) |
 | Cadastro só existe como fotografia atual | snapshots próprios diários (BR-SCD-01) |
+| CSV da Bronze com contagem que não fecha fica preso (o `txnAppId` ignora a regravação) | hoje: reconstrução em diretório novo; proposta: `txnVersion` derivado de um contador de reparos registrado em `bronze_ingestions` |
 | SQLite com múltiplos escritores | uma execução por DAG; migração para PostgreSQL documentada (ADR-0003) |
