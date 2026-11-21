@@ -24,11 +24,16 @@ from tests.bronze_fixtures import (
     V1_FIXTURE,
     V2_FIXTURE,
     build_zip,
+    data_rows_in_zip,
     expected_data_rows,
+    expected_ingestion_status_by_file,
     fixture_bytes,
     publish_archive,
+    publish_fault_scenario,
     truncate_file,
 )
+from tests.fixtures.fault_generator.fault_catalog import FaultType
+from tests.fixtures.fault_generator.scenario import FaultScenarioFactory
 
 pytestmark = pytest.mark.spark
 
@@ -221,3 +226,28 @@ def test_unknown_layout_and_corrupted_zip_do_not_stop_the_others(
     assert environment.rows_of_version(mixed_sha256) == expected_data_rows(V2_FIXTURE)
     registry = BronzeIngestionRegistry(environment.database_path)
     assert registry.count_ingestions(BronzeIngestionStatus.FAILED) == 1
+
+
+def test_fault_scenario_outcomes_match_the_manifest_br_fix_02(
+    environment: BronzeEnvironment, fault_scenario_factory: FaultScenarioFactory
+) -> None:
+    fault_scenario = fault_scenario_factory(
+        seed=11, faults=[FaultType.TRUNCATED_ZIP, FaultType.UNKNOWN_HEADER]
+    )
+    sha256_by_file = publish_fault_scenario(
+        environment.database_path, environment.root / "landing", fault_scenario
+    )
+
+    summary = environment.ingestor().ingest("run-1")
+
+    registry = BronzeIngestionRegistry(environment.database_path)
+    for file_name, expected_status in expected_ingestion_status_by_file(fault_scenario).items():
+        ingestions = registry.ingestions_of_version(sha256_by_file[file_name])
+        assert {ingestion.status for ingestion in ingestions} == {
+            BronzeIngestionStatus(expected_status)
+        }, file_name
+    original = fault_scenario.file_with_role("original")
+    assert environment.rows_of_version(sha256_by_file[original.path.name]) == data_rows_in_zip(
+        original.path
+    )
+    assert summary.has_failures
