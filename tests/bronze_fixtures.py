@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from finflow.ops.source_file_registry import FileCheck, FileCheckStatus, SourceFileRegistry
+from tests.fixtures.fault_generator.scenario import Scenario
 
 FIXTURE_DIRECTORY = Path(__file__).parent / "fixtures" / "bronze"
 V0_FIXTURE = "inf_diario_fi_202003.csv"
@@ -72,3 +73,31 @@ def publish_archive(
         )
     )
     return sha256
+
+
+def publish_fault_scenario(
+    database_path: Path, landing_directory: Path, scenario: Scenario
+) -> dict[str, str]:
+    """Publica cada ZIP do cenário BR-FIX como versão baixada; devolve sha256 por arquivo."""
+    competence = scenario.manifest["competence"]
+    return {
+        scenario_file.path.name: publish_archive(
+            database_path, landing_directory, scenario_file.path.read_bytes(), competence
+        )
+        for scenario_file in scenario.files
+    }
+
+
+def expected_ingestion_status_by_file(scenario: Scenario) -> dict[str, str]:
+    """Ground truth do manifesto: status de ingestão esperado para cada arquivo com falha."""
+    return {
+        occurrence["file_name"]: fault["expected"]["ingestion_status"]
+        for fault in scenario.manifest["faults"]
+        if fault["expected"]["ingestion_status"]
+        for occurrence in fault["occurrences"]
+    }
+
+
+def data_rows_in_zip(archive_path: Path) -> int:
+    with zipfile.ZipFile(archive_path) as archive:
+        return sum(archive.read(member_name).count(b"\n") - 1 for member_name in archive.namelist())

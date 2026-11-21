@@ -183,9 +183,9 @@ class BronzeIngestor:
     ) -> BronzeIngestion:
         """BR-LAY-01: cabeçalho desconhecido põe o CSV inteiro em quarentena, com alerta."""
         logger.warning(
-            "ALERTA: CSV em quarentena por layout desconhecido",
+            "ALERTA: CSV em quarentena",
             fields={
-                "alert": BronzeIngestionStatus.QUARANTINED_UNKNOWN_LAYOUT.value,
+                "alert": quarantined_csv.reason.value,
                 "source": version.source,
                 "sha256": version.sha256,
                 "csv_member": quarantined_csv.member_name,

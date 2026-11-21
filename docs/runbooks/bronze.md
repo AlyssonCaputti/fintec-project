@@ -14,7 +14,7 @@ make test-spark                                     # testes Spark (WSL)
 ```
 No Windows os alvos chamam o WSL (`wsl -d Ubuntu --cd <repo> -- bash scripts/spark/run.sh ...`). Para ler e gravar dados fora do repositório (mais rápido que `/mnt/c`), use `FINFLOW_DATA_DIR`, por exemplo `FINFLOW_DATA_DIR=$HOME/finflow-data bash scripts/spark/run.sh -m finflow.bronze` dentro do WSL.
 
-Códigos de saída: `0` sucesso · `1` parcial (alguma versão ou CSV falhou e ficou registrado) · `2` argumentos inválidos.
+Códigos de saída: `0` sucesso · `1` parcial (alguma versão ou CSV falhou e ficou registrado) · `2` argumentos inválidos · `3` erro inesperado (bug; stack trace no log JSON).
 
 ## O que acontece
 1. Lista as versões pendentes: `DOWNLOADED` em `source_files` sem CSV encerrado em `bronze_ingestions`, ou com CSV `FAILED` ainda não reingerido. Sem pendências, sai sem subir a JVM.
@@ -40,10 +40,15 @@ SELECT source, competence, substr(source_file_sha256, 1, 12) AS sha, csv_member,
 | `FAILED` com `csv_member` nulo e "ZIP corrompido" | arquivo truncado/corrompido na origem | nova extração; a versão fica pendente e é retentada a cada execução |
 | `FAILED` com "SHA-256 diferente" ou "arquivo ausente" | landing alterada ou apagada | restaurar a landing; nunca editar o registro |
 | `QUARANTINED_UNKNOWN_LAYOUT` + log `ALERTA` | CVM mudou o cabeçalho | novo layout em `contracts.fund_daily_layouts` (com ADR); o CSV fica em quarentena até lá |
-| `FAILED` com "contagem não fecha" | linhas no Delta ≠ linhas no CSV | investigar antes de reexecutar; o CSV não avança |
+| `FAILED` com "contagem não fecha" | linhas no Delta ≠ linhas no CSV | ver "Contagem que não fecha" abaixo; reexecutar sozinho não resolve |
 | processo morreu no meio | queda/OOM | só reexecutar: commits já feitos são ignorados pelo Delta (`txnAppId`) e o registro não tinha avançado |
 
 Logs: JSON em stderr com `run_id`; eventos `csv processado na bronze`, `falha na ingestão bronze`, `ALERTA: CSV em quarentena...` e o resumo `ingestão bronze concluída`.
+
+## Contagem que não fecha
+O commit do CSV já existe no Delta e o `txnAppId` dele faz qualquer nova tentativa ser ignorada, então a versão volta como pendente e falha de novo a cada execução. Não aconteceu nos dados reais; se acontecer:
+1. Comparar `rows_read` × `rows_written` em `bronze_ingestions` e inspecionar as linhas do CSV na Bronze (`_source_file_sha256`, `_csv_member`).
+2. Reconstruir a Bronze em um diretório novo (seção abaixo). Remover as linhas no lugar não basta: o Delta continuaria ignorando o mesmo `txnAppId`.
 
 ## Reprocessar do zero
 A Bronze é reconstruível a partir da landing, mas o banco de controle é append-only. Para reconstruir, aponte `FINFLOW_DATA_DIR` para um diretório novo com a landing e uma cópia de `source_files` sem `bronze_ingestions`; nunca apague linhas de controle.

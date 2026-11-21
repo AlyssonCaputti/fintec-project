@@ -15,6 +15,8 @@ from finflow.spark import build_spark_session
 
 EXIT_SUCCESS = 0
 EXIT_PARTIAL_FAILURE = 1
+# 2 é do argparse (argumentos inválidos); qualquer outro código não zero é bug (SDD §6).
+EXIT_UNEXPECTED_ERROR = 3
 BRONZE_STAGING_DIRECTORY_NAME = "bronze"
 
 
@@ -48,8 +50,18 @@ def build_ingestor(
 def main(arguments: Sequence[str] | None = None) -> int:
     parsed_arguments = parse_arguments(sys.argv[1:] if arguments is None else arguments)
     configure_logging()
-    settings = load_settings(parsed_arguments.env)
     run_id = str(uuid.uuid4())
+    try:
+        return run_bronze(parsed_arguments, run_id)
+    except Exception:
+        # Único ponto com captura ampla (SDD §8): o bug sai com stack trace no log JSON e com
+        # código próprio, para não ser confundido com execução parcial.
+        get_run_logger(__name__, run_id).exception("erro inesperado na bronze")
+        return EXIT_UNEXPECTED_ERROR
+
+
+def run_bronze(parsed_arguments: argparse.Namespace, run_id: str) -> int:
+    settings = load_settings(parsed_arguments.env)
     sources = (parsed_arguments.source,) if parsed_arguments.source else FUND_DAILY_REPORT_SOURCES
     registry = BronzeIngestionRegistry(settings.control_database_path)
     if not registry.pending_versions(sources):

@@ -20,11 +20,16 @@ from tests.bronze_fixtures import (
     V1_FIXTURE,
     V2_FIXTURE,
     build_zip,
+    data_rows_in_zip,
     expected_data_rows,
+    expected_ingestion_status_by_file,
     fixture_bytes,
     publish_archive,
+    publish_fault_scenario,
     truncate_file,
 )
+from tests.fixtures.fault_generator.fault_catalog import FaultType
+from tests.fixtures.fault_generator.scenario import FaultScenarioFactory
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 UNKNOWN_MEMBER = "inf_diario_fi_202401.csv"
@@ -41,10 +46,12 @@ class FakeBronzeTable:
     rows_by_transaction: dict[str, list[str]] = field(default_factory=dict)
     failing_members: set[str] = field(default_factory=set)
     reported_row_offset: int = 0
+    append_calls: list[str] = field(default_factory=list)
 
     def append_csv(self, request: CsvWriteRequest) -> int:
         if request.staged_csv.member_name in self.failing_members:
             raise BronzeWriteError("falha simulada antes do commit")
+        self.append_calls.append(request.staged_csv.member_name)
         staged_lines = request.staged_csv.staging_path.read_text(encoding="utf-8").splitlines()
         self.rows_by_transaction.setdefault(request.transaction_app_id, staged_lines)
         return len(self.rows_by_transaction[request.transaction_app_id]) + self.reported_row_offset
@@ -178,7 +185,7 @@ def test_unknown_header_is_quarantined_and_the_rest_is_ingested_br_lay_01(
     assert rerun_summary.quarantined_csvs == 0
     assert scenario.table.rows_of_version(sha256) == expected_data_rows(V2_FIXTURE)
     alerts = [getattr(record, "context", {}).get("alert") for record in caplog.records]
-    assert "QUARANTINED_UNKNOWN_LAYOUT" in alerts
+    assert "UNKNOWN_LAYOUT" in alerts
 
 
 def test_corrupted_zip_fails_alone_br_run_02(scenario: BronzeScenario) -> None:
@@ -225,11 +232,14 @@ def test_failure_before_commit_then_rerun_ingests_once_br_run_03(
     first_summary = scenario.ingestor().ingest("run-1")
     pending_after_failure = scenario.ingestor().pending_versions()
     scenario.table.failing_members = set()
+    scenario.table.append_calls.clear()
     second_summary = scenario.ingestor().ingest("run-2")
 
     assert (first_summary.ingested_csvs, first_summary.failed_units) == (1, 1)
     assert [version.sha256 for version in pending_after_failure] == [sha256]
     assert second_summary.ingested_csvs == 1
+    # BR-LAY-05: só o CSV que falhou é regravado; o já ingerido fica como estava.
+    assert scenario.table.append_calls == [V1_FIXTURE]
     assert scenario.table.rows_of_version(sha256) == expected_data_rows(
         V0_FIXTURE
     ) + expected_data_rows(V1_FIXTURE)
@@ -269,3 +279,29 @@ def test_staging_files_are_removed_after_each_version(scenario: BronzeScenario) 
     scenario.ingestor().ingest("run-1")
 
     assert list((scenario.tmp_path / "staging").iterdir()) == []
+
+
+def test_file_level_faults_match_the_manifest_br_fix_02(
+    scenario: BronzeScenario, fault_scenario_factory: FaultScenarioFactory
+) -> None:
+    fault_scenario = fault_scenario_factory(
+        seed=7, faults=[FaultType.TRUNCATED_ZIP, FaultType.UNKNOWN_HEADER]
+    )
+    sha256_by_file = publish_fault_scenario(
+        scenario.database_path, scenario.landing_directory, fault_scenario
+    )
+
+    summary = scenario.ingestor().ingest("run-1")
+
+    registry = scenario.registry()
+    for file_name, expected_status in expected_ingestion_status_by_file(fault_scenario).items():
+        statuses = {
+            item.status for item in registry.ingestions_of_version(sha256_by_file[file_name])
+        }
+        assert statuses == {BronzeIngestionStatus(expected_status)}, file_name
+    original = fault_scenario.file_with_role("original")
+    assert scenario.table.rows_of_version(sha256_by_file[original.path.name]) == data_rows_in_zip(
+        original.path
+    )
+    # run_status PARTIAL do manifesto para o ZIP truncado.
+    assert summary.has_failures

@@ -73,7 +73,8 @@ def stage_archive(
     staging_directory.mkdir(parents=True, exist_ok=True)
     try:
         with zipfile.ZipFile(archive_path) as archive:
-            member_names = sorted(archive.namelist())
+            # Entradas de diretório ("HIST/") não são arquivos; não merecem alerta de ignorado.
+            member_names = sorted(name for name in archive.namelist() if not name.endswith("/"))
             csv_member_names = [name for name in member_names if _is_csv(name)]
             if not csv_member_names:
                 raise CorruptedArchiveError(archive_path.name, "nenhum CSV dentro do ZIP")

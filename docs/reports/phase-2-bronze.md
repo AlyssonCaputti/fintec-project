@@ -55,6 +55,8 @@ Cópia da landing e do banco de controle da fase 1 em `~/finflow-acceptance` (WS
 - `_source_last_modified` guarda o texto do cabeçalho HTTP (SDD §5.3); a conversão para instante é da Silver.
 
 ## Pendências e riscos
+- CSV com "contagem não fecha" não se recupera com reexecução (o `txnAppId` torna o commit repetido um no-op); a saída é reconstruir a Bronze em diretório novo (runbook). Proposta para o SDD §7.3: `txnVersion` derivado de um contador de reparos no registro.
+- Código de saída `3` para erro inesperado (o SDD §6 diz só "qualquer outro = bug"); sem teste automatizado da CLI no Windows porque ela importa o PySpark.
 - 1,8 GB no WSL é o teto real: o aceite terminou com 48 MB livres. Aplicar o `.wslconfig` (3 GB) previsto no ADR-0001 antes de cargas maiores que um ano por execução.
 - Staging fica em `data/staging/bronze/`, diretório transitório que o SDD §5.1 ainda não lista.
 - O anual descompacta os 12 CSVs antes das escritas (~412 MB de disco); se o disco apertar, dá para alternar descompactar/escrever por membro.

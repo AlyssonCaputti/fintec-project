@@ -26,6 +26,8 @@ TRANSACTION_VERSION = 1
 KEEP_TRAILING_EMPTY_FIELDS = -1
 STAGING_PARTS_LIMIT = 2
 SPARK_ERRORS = (Py4JJavaError, PySparkException)
+# O erro do Py4J traz o stack trace Java inteiro (KBs); no log e no SQLite basta o começo.
+MAX_ERROR_MESSAGE_CHARACTERS = 500
 
 
 class DeltaBronzeWriter:
@@ -38,8 +40,9 @@ class DeltaBronzeWriter:
             self._append(request)
             return self._count_csv_rows(request)
         except SPARK_ERRORS as error:
+            first_error_line = str(error).strip().splitlines()[0][:MAX_ERROR_MESSAGE_CHARACTERS]
             raise BronzeWriteError(
-                f"falha ao gravar {request.transaction_app_id} na Bronze: {error}"
+                f"falha ao gravar {request.transaction_app_id} na Bronze: {first_error_line}"
             ) from error
 
     def _append(self, request: CsvWriteRequest) -> None:
