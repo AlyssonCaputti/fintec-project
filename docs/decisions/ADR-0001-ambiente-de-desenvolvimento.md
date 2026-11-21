@@ -25,3 +25,24 @@ Opção 3. O ambiente local é o mesmo sistema da CI. Um `Dockerfile` mantém a 
 ## Consequências
 - Processamento local cobre de 1 a 60 competências; o histórico completo é candidato a Spark gerenciado (Fase 7/8), com custo registrado.
 - Benchmarks informam o hardware; nenhum resultado é extrapolado como medição.
+
+## Revisão de 2026-11-29 — tuning do Spark medido (Fase 2)
+
+O WSL ficou com ~1,8 GB de RAM e 1 GB de swap: o `.wslconfig` com 3 GB previsto acima ainda não existe nesta máquina (mudá-lo exige reiniciar o WSL, decisão do dono da máquina). Medições do teste de fumaça (`python -m finflow.spark.smoke`: grava 3 linhas `DECIMAL(17,2)`, faz MERGE de uma, relê), mesma máquina, `local[2]`, driver 1 GB:
+
+| Configuração | Subida da sessão | Escrita | MERGE | Leitura |
+|---|---:|---:|---:|---:|
+| Padrão do Spark/Delta (só rede no loopback) | 21,5 s | 65,1 s | 176,0 s | 64,0 s |
+| Ajustada — execução 1 | 16,2 s | 33,5 s | 33,1 s | 3,0 s |
+| Ajustada — execução 2 | 21,7 s | 29,5 s | 35,4 s | 5,2 s |
+| Ajustada — execução 3 | — | 62,1 s | 79,5 s | 17,0 s |
+
+A execução 3 rodou com o Windows ocupado (lint e testes em paralelo); a variação mostra que, com 1,8 GB, a disputa de memória pesa tanto quanto a configuração. O ganho vem de não abrir 50 tarefas para ler o log do Delta: no padrão, cada leitura de snapshot dispara estágios de 50 partições.
+
+Configuração adotada (`configs/development.yaml`, seção `spark`):
+- `spark.databricks.delta.snapshotPartitions=1` e `spark.sql.shuffle.partitions=2` (em vez de 8, previsto acima; não há shuffle relevante na Bronze);
+- `spark.ui.enabled=false` e `spark.ui.showConsoleProgress=false` (memória e ruído no log);
+- `spark.hadoop.parquet.block.size=32 MB` (buffer menor por tarefa de escrita);
+- `spark.sql.session.timeZone=UTC`; driver e bind em `127.0.0.1`.
+
+Os números da carga real da Bronze estão em `docs/reports/phase-2-bronze.md`.
