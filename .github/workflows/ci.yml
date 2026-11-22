@@ -45,6 +45,37 @@ jobs:
       - name: Vulnerabilidades em dependências
         run: python -m pip_audit -r requirements/dev.lock
 
+  spark:
+    # Mesmos testes que rodo no WSL com make test-spark, sem depender dos scripts de lá.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SPARK_LOCAL_IP: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements/dev.lock
+            requirements/spark.lock
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Instalar dependências travadas
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements/dev.lock -r requirements/spark.lock
+          python -m pip install -e . --no-deps
+
+      - name: Testes Spark
+        run: python -m pytest -m spark
+
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 5
