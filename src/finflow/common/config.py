@@ -63,13 +63,16 @@ def load_settings(environment: str | None = None) -> Settings:
     selected_environment = environment or os.environ.get(ENVIRONMENT_VARIABLE, DEFAULT_ENVIRONMENT)
     if not ENVIRONMENT_NAME_PATTERN.fullmatch(selected_environment):
         raise ConfigurationError(f"nome de ambiente inválido: {selected_environment!r}")
-    config_directory = Path(os.environ.get(CONFIG_DIRECTORY_VARIABLE, DEFAULT_CONFIG_DIRECTORY))
-    config_path = config_directory / f"{selected_environment}.yaml"
+    config_path = resolve_config_directory() / f"{selected_environment}.yaml"
     if not config_path.is_file():
         raise ConfigurationError(f"arquivo de configuração não encontrado: {config_path}")
 
     raw_config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     return _build_settings(selected_environment, raw_config)
+
+
+def resolve_config_directory() -> Path:
+    return Path(os.environ.get(CONFIG_DIRECTORY_VARIABLE, DEFAULT_CONFIG_DIRECTORY))
 
 
 def _build_settings(environment: str, raw_config: dict[str, Any]) -> Settings:

@@ -59,7 +59,7 @@
 
 | Pacote | Responsabilidade | Interface pública | Fase |
 |---|---|---|---|
-| `finflow.common` | Configuração, logs JSON, relógio, erros de domínio | `load_settings`, `get_run_logger`, `Clock`, `FinFlowError` e derivados | 1 |
+| `finflow.common` | Configuração, logs JSON, relógio, erros de domínio | `load_settings`, `load_holiday_calendar_config` (regras de feriados de `configs/calendars/`), `get_run_logger`, `Clock`, `FinFlowError` e derivados | 1 |
 | `finflow.contracts` | Layouts das fontes e regras de chave (sem I/O) | `fund_daily_layouts` (`detect_layout`, `LAYOUT_COLUMNS`), `cnpj` (`normalize_cnpj`, `has_valid_check_digits`), `registry_layouts` (`detect_registry_layout`, `RegistryLayout`, `REGISTRY_LAYOUTS`), `cdi` (`parse_cdi_series`, `daily_factor_from_rate`, `CdiDailyRate`) | 1–3 |
 | `finflow.ops` | Banco de controle (tabelas e consultas) | `SourceFileRegistry`, `BronzeIngestionRegistry`, `PipelineRunRegistry`, `MetricsRecorder` | 1–7 |
 | `finflow.extract` | Planejamento e download incremental | `plan_extraction`, `SourceExtractor`, CLI | 1 |

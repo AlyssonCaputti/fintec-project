@@ -1,0 +1,70 @@
+# Feriados nacionais do calendário de dias úteis do mercado financeiro (ANBIMA).
+#
+# É o calendário que o BCB usa para o CDI e o que a CVM usa para o informe diário:
+# 24/12 e 31/12 são dias úteis aqui, mesmo com a B3 sem pregão de ações nessas datas.
+#
+# Conferido em 2026-11-29 contra a lista oficial da ANBIMA, ano a ano, de 2001 a 2027:
+#   https://www.anbima.com.br/feriados/fer_nacionais/<ano>.asp
+# Todas as datas da ANBIMA nesse intervalo saem das regras abaixo, sem exceção avulsa.
+# A ANBIMA não publica 2000 (a página responde 404), então 2000 sai só das regras.
+
+coverage:
+  first_year: 2000
+  last_year: 2027
+
+fixed_holidays:
+  - name: Confraternização Universal
+    month: 1
+    day: 1
+    source: Lei 662/1949, redação da Lei 10.607/2002
+  - name: Tiradentes
+    month: 4
+    day: 21
+    source: Lei 662/1949, redação da Lei 10.607/2002
+  - name: Dia do Trabalho
+    month: 5
+    day: 1
+    source: Lei 662/1949, redação da Lei 10.607/2002
+  - name: Independência do Brasil
+    month: 9
+    day: 7
+    source: Lei 662/1949, redação da Lei 10.607/2002
+  - name: Nossa Senhora Aparecida
+    month: 10
+    day: 12
+    source: Lei 6.802/1980
+  - name: Finados
+    month: 11
+    day: 2
+    source: Lei 662/1949, redação da Lei 10.607/2002
+  - name: Proclamação da República
+    month: 11
+    day: 15
+    source: Lei 662/1949, redação da Lei 10.607/2002
+  - name: Dia Nacional de Zumbi e da Consciência Negra
+    month: 11
+    day: 20
+    first_year: 2024
+    source: Lei 14.759/2023; aparece na lista da ANBIMA a partir de 2024
+  - name: Natal
+    month: 12
+    day: 25
+    source: Lei 662/1949, redação da Lei 10.607/2002
+
+# Carnaval, Paixão de Cristo e Corpus Christi não são feriados nacionais por lei,
+# mas a ANBIMA os trata como feriados bancários e o CDI não é publicado neles.
+easter_relative_holidays:
+  - name: Carnaval (segunda-feira)
+    days_from_easter: -48
+    source: lista de feriados nacionais da ANBIMA
+  - name: Carnaval (terça-feira)
+    days_from_easter: -47
+    source: lista de feriados nacionais da ANBIMA
+  - name: Paixão de Cristo
+    days_from_easter: -2
+    source: lista de feriados nacionais da ANBIMA
+  - name: Corpus Christi
+    days_from_easter: 60
+    source: lista de feriados nacionais da ANBIMA
+
+one_off_holidays: []
