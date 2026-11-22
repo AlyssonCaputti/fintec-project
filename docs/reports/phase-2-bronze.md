@@ -17,7 +17,7 @@ Status: entregue para revisão.
 | Layout desconhecido ⇒ quarentena de arquivo | testes unitários e Spark: CSV com cabeçalho novo vira `QUARANTINED_UNKNOWN_LAYOUT` + log `ALERTA`, os demais CSVs do mesmo ZIP entram |
 | ZIP corrompido ⇒ FAILED sem afetar os demais | testes unitários e Spark: ZIP truncado vira `FAILED` (sem `csv_member`), a outra versão do mesmo run entra; saída 1 (parcial) |
 | Reexecução não duplica | aceite real: segunda execução sai com 0 e "nenhuma versão pendente" sem subir a JVM; testes Spark: commit repetido com o mesmo `txnAppId` é ignorado e queda entre commit e registro não duplica |
-| Testes | padrão (Windows): todos verdes; Spark (WSL): 7 testes verdes em 5 min 39 s |
+| Testes | padrão (Windows): 292 verdes · Spark (WSL, `make test-spark`): 13 verdes (8 da Bronze + 5 da CLI) em 79,5 s com o WSL ocioso; a mesma suíte já levou de 64 s a 339 s conforme a carga da máquina (a revisão mediu 335,6 s com 8 testes sob carga) |
 
 ### Aceite com os arquivos reais
 Cópia da landing e do banco de controle da fase 1 em `~/finflow-acceptance` (WSL), execução única de `python -m finflow.bronze`:
@@ -42,11 +42,13 @@ Cópia da landing e do banco de controle da fase 1 em `~/finflow-acceptance` (WS
 | 2026-10 | inf_diario_fi_202610.csv | V2_CLASS | 538,679 | 538,679 | 19,9 s |
 | **Total** | 16 CSVs, 5 versões | | **6,594,413** | **6,594,413** | |
 
+Os números abaixo são **uma única medição** (execução de 2026-11-29 14:29–14:41 UTC); não há média nem repetição. Evidência bruta em [evidence/phase-2/](evidence/phase-2/).
+
 - Tempo total (subida da JVM inclusa): **737 s**.
 - Pico de memória residente (Python + JVM, amostrado a cada 0,5 s em `/proc`): **1.420 MB**; menor `MemAvailable` do WSL no período: **48 MB**, com uso de swap. Cabe, mas no limite: o anual de 2020 escreveu cada mês em 32–64 s, contra 20–48 s dos mensais rodados antes, com a máquina já trocando páginas.
 - Conferência independente, numa sessão Spark separada lendo a tabela Delta: 6,594,413 linhas no total, as mesmas por `_competence`/`_layout` da tabela acima, **0** chaves `(_source_file_sha256, _csv_member, _line_number)` repetidas e 16 commits no histórico Delta (um por CSV).
 - O tempo por CSV inclui a contagem de conferência no Delta (BR-RUN-05).
-- Staging do anual: ~412 MB em disco durante a versão, apagados ao fim.
+- Staging do anual: ~422 MB em disco (soma dos 12 arquivos), apagados ao fim. Conferência do hash + descompactação dos 12 CSVs levou ~9 s (fim da versão anterior às 14:31:42, início do primeiro CSV às 14:31:50 em `bronze_ingestions`).
 
 ## Decisões
 - ADR-0004: Python descompacta cada CSV em streaming para um staging numerado; Spark lê como texto.
@@ -59,4 +61,4 @@ Cópia da landing e do banco de controle da fase 1 em `~/finflow-acceptance` (WS
 - Código de saída `3` para erro inesperado (o SDD §6 diz só "qualquer outro = bug"); sem teste automatizado da CLI no Windows porque ela importa o PySpark.
 - 1,8 GB no WSL é o teto real: o aceite terminou com 48 MB livres. Aplicar o `.wslconfig` (3 GB) previsto no ADR-0001 antes de cargas maiores que um ano por execução.
 - Staging fica em `data/staging/bronze/`, diretório transitório que o SDD §5.1 ainda não lista.
-- O anual descompacta os 12 CSVs antes das escritas (~412 MB de disco); se o disco apertar, dá para alternar descompactar/escrever por membro.
+- O anual descompacta os 12 CSVs antes das escritas (~422 MB de disco); se o disco apertar, dá para alternar descompactar/escrever por membro.

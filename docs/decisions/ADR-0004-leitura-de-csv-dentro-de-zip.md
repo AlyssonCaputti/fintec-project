@@ -23,8 +23,8 @@ Opção 4.
 - Um commit Delta por CSV, com `txnAppId = sha256:csv_member` (SDD §7.3). O staging é apagado ao fim de cada versão.
 
 ## Trade-offs aceitos
-- **Disco temporário:** o maior CSV descompactado fica em disco durante a escrita (até ~60 MB por mês; no anual, os doze membros são descompactados antes das escritas, ~430 MB). Barato perto da RAM.
-- **Duas passadas no conteúdo:** o Python lê e transcodifica; o Spark lê de novo. O passo Python leva alguns segundos por mês (medido no runbook) — pequeno perto da escrita Delta.
+- **Disco temporário:** o maior CSV descompactado fica em disco durante a escrita (até ~60 MB por mês; no anual, os doze membros são descompactados antes das escritas, ~422 MB). Barato perto da RAM.
+- **Duas passadas no conteúdo:** o Python lê e transcodifica; o Spark lê de novo. No aceite (uma medição), conferir o hash e descompactar o ZIP anual inteiro levou ~9 s, contra 32–64 s da escrita Delta de cada mês ([relatório da fase 2](../reports/phase-2-bronze.md)).
 - **Paralelismo:** um CSV de até 128 MB vira uma partição de leitura, então a escrita de um mês usa um núcleo. Aceitável no `local[2]`; muda se a Fase 8 mostrar ganho real.
 - **Linha com colunas a mais ou a menos** não quebra a leitura: falta vira nulo, sobra fica só em `_raw_line`. A rejeição (`MALFORMED_LINE`, BR-LAY-03) é da Silver.
 

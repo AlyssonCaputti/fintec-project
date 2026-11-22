@@ -35,9 +35,9 @@ O WSL ficou com ~1,8 GB de RAM e 1 GB de swap: o `.wslconfig` com 3 GB previsto 
 | Padrão do Spark/Delta (só rede no loopback) | 21,5 s | 65,1 s | 176,0 s | 64,0 s |
 | Ajustada — execução 1 | 16,2 s | 33,5 s | 33,1 s | 3,0 s |
 | Ajustada — execução 2 | 21,7 s | 29,5 s | 35,4 s | 5,2 s |
-| Ajustada — execução 3 | — | 62,1 s | 79,5 s | 17,0 s |
+| Ajustada — execução 3 | 61,8 s | 62,1 s | 79,5 s | 17,0 s |
 
-A execução 3 rodou com o Windows ocupado (lint e testes em paralelo); a variação mostra que, com 1,8 GB, a disputa de memória pesa tanto quanto a configuração. O ganho vem de não abrir 50 tarefas para ler o log do Delta: no padrão, cada leitura de snapshot dispara estágios de 50 partições.
+Cada linha é uma medição única, não média. As execuções 2 e 3 e a padrão estão em `docs/reports/evidence/phase-2/spark_smoke_tuning.txt`; a 1 saiu do `make setup-spark` e não foi guardada em arquivo. A execução 3 rodou com o Windows ocupado (lint e testes em paralelo); a variação mostra que, com 1,8 GB, a disputa de memória pesa tanto quanto a configuração. O ganho vem de não abrir 50 tarefas para ler o log do Delta: no padrão, cada leitura de snapshot dispara estágios de 50 partições.
 
 Configuração adotada (`configs/development.yaml`, seção `spark`):
 - `spark.databricks.delta.snapshotPartitions=1` e `spark.sql.shuffle.partitions=2` (em vez de 8, previsto acima; não há shuffle relevante na Bronze);

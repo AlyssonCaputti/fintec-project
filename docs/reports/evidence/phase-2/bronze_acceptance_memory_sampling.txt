@@ -1,0 +1,1 @@
+exit=0 wall_seconds=737.337 peak_rss_mb=1420 min_mem_available_mb=48
