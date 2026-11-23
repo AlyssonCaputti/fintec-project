@@ -60,7 +60,7 @@
 | Pacote | Responsabilidade | Interface pública | Fase |
 |---|---|---|---|
 | `finflow.common` | Configuração, logs JSON, relógio, erros de domínio | `load_settings`, `load_holiday_calendar_config` (regras de feriados de `configs/calendars/`), `get_run_logger`, `Clock`, `FinFlowError` e derivados | 1 |
-| `finflow.contracts` | Layouts das fontes e regras de chave (sem I/O) | `fund_daily_layouts` (`detect_layout`, `LAYOUT_COLUMNS`), `cnpj` (`normalize_cnpj`, `has_valid_check_digits`), `registry_layouts` (`detect_registry_layout`, `RegistryLayout`, `REGISTRY_LAYOUTS`), `cdi` (`parse_cdi_series`, `daily_factor_from_rate`, `CdiDailyRate`) | 1–3 |
+| `finflow.contracts` | Layouts das fontes e regras de chave (sem I/O) | `fund_daily_layouts` (`detect_layout`, `LAYOUT_COLUMNS`), `cnpj` (`normalize_cnpj`, `has_valid_check_digits`), `registry_layouts` (`detect_registry_layout`, `RegistryLayout`, `REGISTRY_LAYOUTS`), `cdi` (`parse_cdi_series`, `daily_factor_from_rate`, `CdiDailyRate`), `business_calendar` (`BusinessCalendar`, `easter_sunday`, `expand_holiday_dates`) | 1–4 |
 | `finflow.ops` | Banco de controle (tabelas e consultas) | `SourceFileRegistry`, `BronzeIngestionRegistry`, `PipelineRunRegistry`, `MetricsRecorder` | 1–7 |
 | `finflow.extract` | Planejamento e download incremental | `plan_extraction`, `SourceExtractor`, CLI | 1 |
 | `finflow.profiling` | Perfil de arquivos reais (diagnóstico, fora do caminho crítico) | informe diário: `profile_archive`, `render_report`; cadastro: `profile_registry_file`, `check_hierarchy`, `iter_latest_snapshots`, `render_registry_report`; CDI: `profile_cdi_files`, `iter_cdi_files`, `render_cdi_report`; CLI | 1 |
@@ -248,6 +248,7 @@ Limites e contratos:
 | ZIP truncado, CRC inválido ou sem CSV | `CorruptedArchiveError` | FAILED da versão (`csv_member` nulo), segue |
 | Landing ausente ou com SHA-256 diferente | `LandingIntegrityError` | FAILED da versão, segue |
 | Escrita Delta falhou ou contagem não fecha | `BronzeWriteError` / verificação BR-RUN-05 | FAILED do CSV, segue; a versão volta como pendente |
+| Data fora do calendário de dias úteis | `CalendarCoverageError` | aborta, saída ≠ 0; estender `coverage` em `configs/calendars/` |
 | Registro inválido | código BR-VAL | quarentena da linha, segue |
 | Exceção inesperada | qualquer outra | derruba a execução (é bug), log com stack trace |
 

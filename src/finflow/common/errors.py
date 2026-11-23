@@ -1,5 +1,7 @@
 """Hierarquia de exceções do projeto."""
 
+from datetime import date
+
 DEFAULT_SOURCE_DELIMITER = ";"
 OMITTED_VALUE_PLACEHOLDER = "<valor omitido>"
 
@@ -94,3 +96,18 @@ class LandingIntegrityError(FinFlowError):
 
 class BronzeWriteError(FinFlowError):
     """A escrita na Bronze falhou ou não fechou a contagem; a versão não avança (BR-RUN-03)."""
+
+
+class CalendarCoverageError(FinFlowError):
+    """Data fora dos anos cobertos pelo calendário de dias úteis (BR-REC-03)."""
+
+    def __init__(
+        self, requested_date: date, first_covered_year: int, last_covered_year: int
+    ) -> None:
+        super().__init__(
+            f"{requested_date.isoformat()} fora do calendário de dias úteis "
+            f"({first_covered_year}–{last_covered_year})"
+        )
+        self.requested_date = requested_date
+        self.first_covered_year = first_covered_year
+        self.last_covered_year = last_covered_year
