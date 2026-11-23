@@ -1,5 +1,7 @@
 # Datas com taxa na série 12 do SGS (CDI) nas 6 competências de docs/profiling/cdi_report.md.
-# 2026-11: dias úteis de 03 a 26 sem 20/11, os 17 dias que o relatório mede.
+# 2026-11 não está na landing local: reconstruí dos agregados de docs/profiling/cdi_report.md
+# (17 dias, de 03 a 26; dias de semana sem taxa só 02 e 20; nenhum fim de semana com taxa),
+# o único conjunto que fecha com esses números. As outras 5 competências saem dos JSON da landing.
 2020-12-01
 2020-12-02
 2020-12-03
