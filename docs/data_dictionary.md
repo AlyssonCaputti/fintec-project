@@ -39,6 +39,8 @@ Contrato em `finflow.contracts.cdi`: item fora de `{"data", "valor"}` (texto), d
 
 **Medido (6 competências: 2020-12, 2023-11, 2023-12, 2026-09, 2026-10, 2026-11):** 121 dias com taxa, nenhum arquivo ilegível, nenhum sábado ou domingo publicado. Taxa entre 0.00746900 % a.d. (2020-12) e 0.05166000 % a.d. (2026-09). Dias úteis sem taxa: 2020-12-25, 2023-11-02, 2023-11-15, 2023-12-25, 2026-09-07, 2026-10-12, 2026-11-02 e 2026-11-20 — todos feriados nacionais. Última data publicada na extração: 2026-11-26.
 
+**Calendário de dias úteis:** os dias sem taxa coincidem com o calendário ANBIMA versionado em `configs/calendars/national_holidays.yaml` (regras conferidas contra a lista oficial de 2001 a 2027). 24/12 e 31/12 têm taxa: são dias úteis para a ANBIMA, mesmo sem pregão de ações na B3. Teste: `tests/unit/contracts/test_business_calendar_real_data.py`.
+
 ## Fonte: cadastro (`fund_registry`, `legacy_fund_registry`, `legacy_fund_registry_history`)
 
 Todos os CSVs: separador `;`, latin-1; nenhuma linha com número de colunas diferente do cabeçalho. Layout detectado pelo cabeçalho exato em `finflow.contracts.registry_layouts` (BR-LAY-01). "Vazios" = linhas com a coluna em branco na versão perfilada.

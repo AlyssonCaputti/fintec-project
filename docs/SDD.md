@@ -308,6 +308,7 @@ Gates: lint, formatação, testes padrão, bandit, pip-audit, gitleaks — todos
 | BR-KEY-01..02 | `contracts.cnpj` | `test_cnpj.py` |
 | BR-KEY-03..04, BR-VAL, BR-CDC | `silver` | Fase 3 |
 | BR-SCD, BR-LGPD | `silver.registry`, `contracts.registry_layouts` | Fase 3 |
+| BR-REC-02 (datas de come-cotas), BR-REC-03 (calendário e contagem de lacuna) | `contracts.business_calendar`, `common.holiday_calendar_config`, `configs/calendars/national_holidays.yaml` | `test_business_calendar.py`, `test_business_calendar_real_data.py`, `test_holiday_calendar_config.py` |
 | BR-REC | `reconciliation` | Fase 4 |
 | BR-MET | `dbt/models/marts` | Fase 5 |
 | BR-FIX | `tests/fixtures` (gerador de falhas; `tests/fixtures/bronze` com manifesto) | Bronze: `test_file_level_faults_match_the_manifest_br_fix_02` (`tests/unit/bronze/test_ingestor.py`) e `test_fault_scenario_outcomes_match_the_manifest_br_fix_02` (`tests/spark/bronze/test_bronze_delta.py`); demais nas Fases 3–4 |
