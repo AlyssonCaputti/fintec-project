@@ -1,8 +1,16 @@
+from collections import Counter
+from pathlib import Path
+
 import pytest
 
+from finflow.common.cli import ExitCode
+from finflow.extract import __main__ as extract_cli
 from finflow.extract.__main__ import parse_arguments
 from finflow.extract.competence import YearMonth
+from finflow.extract.source_extractor import ExtractionSummary
 from finflow.extract.sources import ExtractionMode
+from finflow.ops.source_file_registry import FileCheckStatus
+from tests.cli_support import json_log_entries, use_isolated_data_directory
 
 
 def test_parses_backfill_range() -> None:
@@ -36,3 +44,68 @@ def test_rejects_inconsistent_competence_range(invalid_arguments: list[str]) -> 
 def test_rejects_malformed_competence() -> None:
     with pytest.raises(SystemExit):
         parse_arguments(["--mode", "backfill", "--start", "2021/01", "--end", "2021-03"])
+
+
+class FakeExtractor:
+    """Substitui o SourceExtractor: o teste é do contrato de saída da CLI, não da extração."""
+
+    def __init__(self, checks_by_status: Counter[FileCheckStatus] | None = None) -> None:
+        self.checks_by_status = checks_by_status or Counter()
+        self.received_run_ids: list[str] = []
+
+    def extract(self, run_id: str, source_files: object) -> ExtractionSummary:
+        self.received_run_ids.append(run_id)
+        return ExtractionSummary(run_id=run_id, checks_by_status=self.checks_by_status)
+
+
+@pytest.fixture
+def cli_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolated_root_logging: None
+) -> Path:
+    use_isolated_data_directory(monkeypatch, tmp_path)
+    return tmp_path
+
+
+def use_fake_extractor(monkeypatch: pytest.MonkeyPatch, extractor: FakeExtractor) -> None:
+    monkeypatch.setattr(extract_cli, "build_extractor", lambda settings, http_client: extractor)
+
+
+def test_exit_code_is_zero_when_every_file_is_checked(
+    cli_environment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_fake_extractor(monkeypatch, FakeExtractor(Counter({FileCheckStatus.DOWNLOADED: 2})))
+
+    assert extract_cli.main(["--mode", "daily"]) == ExitCode.SUCCESS
+
+
+def test_exit_code_is_one_when_a_file_fails_br_run_02(
+    cli_environment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checks = Counter({FileCheckStatus.DOWNLOADED: 1, FileCheckStatus.FAILED: 1})
+    use_fake_extractor(monkeypatch, FakeExtractor(checks))
+
+    assert extract_cli.main(["--mode", "daily"]) == ExitCode.PARTIAL_FAILURE
+
+
+def test_exit_code_is_three_on_unexpected_error_and_not_one(
+    cli_environment: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail_unexpectedly(settings: object, http_client: object) -> FakeExtractor:
+        raise RuntimeError("bug simulado")
+
+    monkeypatch.setattr(extract_cli, "build_extractor", fail_unexpectedly)
+
+    exit_code = extract_cli.main(["--mode", "daily"])
+
+    assert exit_code == ExitCode.UNEXPECTED_ERROR
+    error_entries = [
+        entry for entry in json_log_entries(capsys.readouterr().err) if "exception" in entry
+    ]
+    assert "bug simulado" in error_entries[0]["exception"]
+
+
+def test_invalid_arguments_exit_with_two(cli_environment: Path) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        extract_cli.main(["--mode", "hourly"])
+
+    assert exit_info.value.code == ExitCode.INVALID_ARGUMENTS

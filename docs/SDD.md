@@ -59,7 +59,7 @@
 
 | Pacote | Responsabilidade | Interface pública | Fase |
 |---|---|---|---|
-| `finflow.common` | Configuração, logs JSON, relógio, erros de domínio | `load_settings`, `load_holiday_calendar_config` (regras de feriados de `configs/calendars/`), `get_run_logger`, `Clock`, `FinFlowError` e derivados | 1 |
+| `finflow.common` | Configuração, logs JSON, relógio, erros de domínio, ponto de entrada das CLIs | `load_settings`, `load_holiday_calendar_config` (regras de feriados de `configs/calendars/`), `get_run_logger`, `Clock`, `FinFlowError` e derivados, `run_cli_step`, `ExitCode`, `RunStatus` | 1 |
 | `finflow.contracts` | Layouts das fontes e regras de chave (sem I/O) | `fund_daily_layouts` (`detect_layout`, `LAYOUT_COLUMNS`), `cnpj` (`normalize_cnpj`, `has_valid_check_digits`), `registry_layouts` (`detect_registry_layout`, `RegistryLayout`, `REGISTRY_LAYOUTS`), `cdi` (`parse_cdi_series`, `daily_factor_from_rate`, `CdiDailyRate`), `business_calendar` (`BusinessCalendar`, `easter_sunday`, `expand_holiday_dates`) | 1–4 |
 | `finflow.ops` | Banco de controle (tabelas e consultas) | `SourceFileRegistry`, `BronzeIngestionRegistry`, `PipelineRunRegistry`, `MetricsRecorder` | 1–7 |
 | `finflow.extract` | Planejamento e download incremental | `plan_extraction`, `SourceExtractor`, CLI | 1 |
@@ -186,6 +186,8 @@ Modelos e grãos na SPEC §6. Cada mart declara `meta.grain` e tem teste de unic
 | `python -m finflow.export` | `--env` | exporta Silver | Parquet |
 
 **Códigos de saída (todas as CLIs):** `0` sucesso · `1` execução parcial (alguma unidade falhou e foi registrada) · `2` argumentos inválidos (argparse) · `3` erro inesperado (bug), capturado só no ponto de entrada e logado com stack trace · qualquer outro = falha do processo (JVM, sinal).
+
+Todas as CLIs passam por `finflow.common.cli.run_cli_step`, que configura o log JSON, gera o `run_id`, traduz o `RunStatus` final da etapa (`SUCCEEDED` → 0, `PARTIAL` → 1) e é o único lugar com captura ampla (→ 3). O argparse roda antes, então argumento inválido sai com 2 sem log de execução.
 
 ### 6.2 Configuração
 

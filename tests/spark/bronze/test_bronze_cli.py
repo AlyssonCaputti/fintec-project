@@ -4,8 +4,11 @@ from typing import Any
 
 import pytest
 
+import finflow.spark
 from finflow.bronze import __main__ as bronze_cli
 from finflow.bronze.ingestor import BronzeIngestor
+from finflow.common import cli
+from finflow.common.cli import ExitCode
 from tests.bronze_fixtures import (
     V1_FIXTURE,
     V2_FIXTURE,
@@ -35,10 +38,10 @@ class SharedSessionWithoutStop:
 def data_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spark: Any) -> Path:
     monkeypatch.setenv("FINFLOW_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(
-        bronze_cli, "build_spark_session", lambda settings: SharedSessionWithoutStop(spark)
+        finflow.spark, "build_spark_session", lambda settings: SharedSessionWithoutStop(spark)
     )
     # O configure_logging troca os handlers da raiz e esconderia os registros do caplog.
-    monkeypatch.setattr(bronze_cli, "configure_logging", lambda: None)
+    monkeypatch.setattr(cli, "configure_logging", lambda: None)
     return tmp_path
 
 
@@ -67,13 +70,13 @@ def publish_corrupted_version(data_directory: Path) -> str:
 
 
 def test_exit_code_is_zero_when_nothing_is_pending(data_directory: Path) -> None:
-    assert bronze_cli.main(["--env", "development"]) == bronze_cli.EXIT_SUCCESS
+    assert bronze_cli.main(["--env", "development"]) == ExitCode.SUCCESS
 
 
 def test_exit_code_is_zero_when_every_version_is_ingested(data_directory: Path) -> None:
     publish_good_version(data_directory)
 
-    assert bronze_cli.main(["--env", "development"]) == bronze_cli.EXIT_SUCCESS
+    assert bronze_cli.main(["--env", "development"]) == ExitCode.SUCCESS
     assert (data_directory / "lakehouse" / "bronze" / "fund_daily_report").is_dir()
 
 
@@ -81,7 +84,7 @@ def test_exit_code_is_one_when_a_version_fails_br_run_02(data_directory: Path) -
     publish_good_version(data_directory)
     publish_corrupted_version(data_directory)
 
-    assert bronze_cli.main(["--env", "development"]) == bronze_cli.EXIT_PARTIAL_FAILURE
+    assert bronze_cli.main(["--env", "development"]) == ExitCode.PARTIAL_FAILURE
 
 
 def test_exit_code_is_three_on_unexpected_error(
@@ -97,7 +100,7 @@ def test_exit_code_is_three_on_unexpected_error(
     with caplog.at_level(logging.ERROR):
         exit_code = bronze_cli.main(["--env", "development"])
 
-    assert exit_code == bronze_cli.EXIT_UNEXPECTED_ERROR
+    assert exit_code == ExitCode.UNEXPECTED_ERROR
     unexpected_errors = [record for record in caplog.records if record.exc_info]
     assert unexpected_errors
     assert "bug simulado" in str(unexpected_errors[0].exc_info[1])
@@ -107,4 +110,4 @@ def test_invalid_arguments_exit_with_two(data_directory: Path) -> None:
     with pytest.raises(SystemExit) as exit_info:
         bronze_cli.main(["--source", "fonte_inexistente"])
 
-    assert exit_info.value.code == 2
+    assert exit_info.value.code == ExitCode.INVALID_ARGUMENTS

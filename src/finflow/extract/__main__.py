@@ -3,14 +3,13 @@
 import argparse
 import sys
 import time
-import uuid
 from collections.abc import Sequence
 
 import httpx
 
+from finflow.common.cli import RunStatus, run_cli_step
 from finflow.common.clock import SystemClock, today_in_brazil
 from finflow.common.config import Settings, load_settings
-from finflow.common.logging import configure_logging
 from finflow.extract.competence import YearMonth
 from finflow.extract.http_downloader import HttpDownloader
 from finflow.extract.landing_zone import LandingZone
@@ -18,8 +17,7 @@ from finflow.extract.source_extractor import SourceExtractor
 from finflow.extract.sources import ExtractionMode, plan_extraction
 from finflow.ops.source_file_registry import SourceFileRegistry
 
-EXIT_SUCCESS = 0
-EXIT_PARTIAL_FAILURE = 1
+STEP_NAME = "extract"
 
 
 def parse_arguments(arguments: Sequence[str]) -> argparse.Namespace:
@@ -60,7 +58,10 @@ def build_extractor(settings: Settings, http_client: httpx.Client) -> SourceExtr
 
 def main(arguments: Sequence[str] | None = None) -> int:
     parsed_arguments = parse_arguments(sys.argv[1:] if arguments is None else arguments)
-    configure_logging()
+    return run_cli_step(STEP_NAME, lambda run_id: run_extraction(parsed_arguments, run_id))
+
+
+def run_extraction(parsed_arguments: argparse.Namespace, run_id: str) -> RunStatus:
     settings = load_settings(parsed_arguments.env)
     planned_files = plan_extraction(
         parsed_arguments.mode,
@@ -74,8 +75,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         follow_redirects=True,
     )
     with http_client:
-        summary = build_extractor(settings, http_client).extract(str(uuid.uuid4()), planned_files)
-    return EXIT_PARTIAL_FAILURE if summary.has_failures else EXIT_SUCCESS
+        summary = build_extractor(settings, http_client).extract(run_id, planned_files)
+    return summary.run_status
 
 
 if __name__ == "__main__":

@@ -3,11 +3,12 @@ from pathlib import Path
 
 import pytest
 
+from finflow.common.cli import RunStatus
 from finflow.common.clock import FixedClock
 from finflow.extract.competence import YearMonth
 from finflow.extract.http_downloader import HttpDownloader
 from finflow.extract.landing_zone import LandingZone
-from finflow.extract.source_extractor import ExtractionSummary, RunStatus, SourceExtractor
+from finflow.extract.source_extractor import ExtractionSummary, SourceExtractor
 from finflow.extract.sources import SourceFile, fund_daily_report_file
 from finflow.ops.source_file_registry import FileCheckStatus, SourceFileRegistry
 from tests.fakes import (

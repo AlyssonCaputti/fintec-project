@@ -1,3 +1,5 @@
+import logging
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -28,3 +30,14 @@ def fault_scenario_factory(tmp_path: Path) -> FaultScenarioFactory:
         )
 
     return build
+
+
+@pytest.fixture
+def isolated_root_logging() -> Iterator[None]:
+    """As CLIs trocam os handlers da raiz; devolvo os do pytest ao fim do teste."""
+    root_logger = logging.getLogger()
+    original_handlers = root_logger.handlers[:]
+    original_level = root_logger.level
+    yield
+    root_logger.handlers = original_handlers
+    root_logger.setLevel(original_level)

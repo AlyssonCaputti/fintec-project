@@ -7,6 +7,7 @@ from datetime import date
 from enum import StrEnum
 from pathlib import Path
 
+from finflow.common.cli import RunStatus, run_cli_step
 from finflow.common.clock import SystemClock, today_in_brazil
 from finflow.common.config import load_settings
 from finflow.extract.sources import (
@@ -25,6 +26,7 @@ from finflow.profiling.registry_profiler import (
 from finflow.profiling.registry_report import render_registry_report
 from finflow.profiling.report import render_report
 
+STEP_NAME = "profiling"
 FUND_DAILY_SOURCES = (
     SourceName.FUND_DAILY_REPORT_HISTORY.value,
     SourceName.FUND_DAILY_REPORT.value,
@@ -93,13 +95,17 @@ def parse_arguments(arguments: Sequence[str]) -> argparse.Namespace:
 
 def main(arguments: Sequence[str] | None = None) -> int:
     parsed_arguments = parse_arguments(sys.argv[1:] if arguments is None else arguments)
+    return run_cli_step(STEP_NAME, lambda run_id: write_report(parsed_arguments))
+
+
+def write_report(parsed_arguments: argparse.Namespace) -> RunStatus:
     settings = load_settings(parsed_arguments.env)
     build_report = REPORT_BUILDERS[parsed_arguments.report]
     report = build_report(settings.landing_directory, today_in_brazil(SystemClock()))
 
     parsed_arguments.output.parent.mkdir(parents=True, exist_ok=True)
     parsed_arguments.output.write_text(report, encoding="utf-8")
-    return 0
+    return RunStatus.SUCCEEDED
 
 
 if __name__ == "__main__":

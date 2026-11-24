@@ -3,9 +3,9 @@
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from enum import StrEnum
 from pathlib import Path
 
+from finflow.common.cli import RunStatus
 from finflow.common.clock import Clock
 from finflow.common.errors import FinFlowError, UnexpectedNotModifiedError
 from finflow.common.logging import RunLogger, get_run_logger
@@ -23,11 +23,6 @@ from finflow.ops.source_file_registry import (
     SourceFileRegistry,
     StoredFileVersion,
 )
-
-
-class RunStatus(StrEnum):
-    SUCCEEDED = "SUCCEEDED"
-    PARTIAL = "PARTIAL"
 
 
 @dataclass
