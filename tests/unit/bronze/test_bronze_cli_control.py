@@ -7,9 +7,10 @@ import pytest
 
 from finflow.bronze import __main__ as bronze_cli
 from finflow.bronze.ingestor import BronzeRunSummary
-from finflow.common.cli import ExitCode
+from finflow.common.cli import ExitCode, RunStatus
 from finflow.common.config import Settings
 from finflow.ops.bronze_ingestion_registry import BronzeIngestionRegistry
+from finflow.ops.pipeline_run_registry import PipelineRunRegistry
 from finflow.ops.step_lock import StepLock
 from tests.bronze_fixtures import V2_FIXTURE, build_zip, fixture_bytes, publish_archive
 from tests.cli_support import json_log_entries, use_isolated_data_directory
@@ -79,6 +80,23 @@ def test_failed_unit_exits_with_one_br_run_02(
     replace_spark_ingestion(monkeypatch, failed_units=1)
 
     assert bronze_cli.main(["--env", "development"]) == ExitCode.PARTIAL_FAILURE
+
+
+def test_bronze_records_its_run_in_pipeline_runs(
+    data_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish_pending_version(data_directory)
+    spark_calls = replace_spark_ingestion(monkeypatch, failed_units=1)
+
+    bronze_cli.main(["--source", "fund_daily_report"])
+
+    run = PipelineRunRegistry(data_directory / "ops" / "control.sqlite3").run_summary(
+        spark_calls[0]
+    )
+    assert run is not None
+    assert run.pipeline == "bronze"
+    assert run.parameters == {"source": "fund_daily_report"}
+    assert run.status is RunStatus.PARTIAL
 
 
 def test_unexpected_error_exits_with_three_and_logs_the_stack_trace(

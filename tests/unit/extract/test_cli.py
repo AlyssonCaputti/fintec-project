@@ -1,14 +1,20 @@
+import sqlite3
 from collections import Counter
 from pathlib import Path
 
 import pytest
 
-from finflow.common.cli import ExitCode
+from finflow.common.cli import ExitCode, RunStatus
 from finflow.extract import __main__ as extract_cli
 from finflow.extract.__main__ import parse_arguments
 from finflow.extract.competence import YearMonth
 from finflow.extract.source_extractor import ExtractionSummary
 from finflow.extract.sources import ExtractionMode
+from finflow.ops.pipeline_run_registry import (
+    PipelineRunRegistry,
+    PipelineRunSummary,
+    PipelineTrigger,
+)
 from finflow.ops.source_file_registry import FileCheckStatus
 from finflow.ops.step_lock import StepLock
 from tests.cli_support import json_log_entries, use_isolated_data_directory
@@ -126,3 +132,43 @@ def test_second_extraction_exits_with_four_without_extracting_br_run_04(
 
     assert exit_code == ExitCode.ANOTHER_RUN_IN_PROGRESS
     assert extractor.received_run_ids == []
+
+
+def recorded_runs(data_directory: Path) -> list[PipelineRunSummary]:
+    database_path = data_directory / "ops" / "control.sqlite3"
+    with sqlite3.connect(database_path) as connection:
+        rows = connection.execute("SELECT DISTINCT run_id FROM pipeline_runs").fetchall()
+    registry = PipelineRunRegistry(database_path)
+    return [summary for (run_id,) in rows if (summary := registry.run_summary(run_id))]
+
+
+def test_extraction_records_start_and_end_in_pipeline_runs(
+    cli_environment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extractor = FakeExtractor(Counter({FileCheckStatus.FAILED: 1}))
+    use_fake_extractor(monkeypatch, extractor)
+
+    extract_cli.main(["--mode", "backfill", "--start", "2023-11", "--end", "2023-12"])
+
+    (run,) = recorded_runs(cli_environment)
+    assert run.run_id == extractor.received_run_ids[0]
+    assert run.pipeline == "extract"
+    assert run.trigger is PipelineTrigger.BACKFILL
+    assert run.parameters == {"mode": "backfill", "start": "2023-11", "end": "2023-12"}
+    assert run.status is RunStatus.PARTIAL
+    assert run.finished_at is not None
+
+
+def test_unexpected_error_is_recorded_as_failed_run(
+    cli_environment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_unexpectedly(settings: object, http_client: object) -> FakeExtractor:
+        raise RuntimeError("bug simulado")
+
+    monkeypatch.setattr(extract_cli, "build_extractor", fail_unexpectedly)
+
+    extract_cli.main(["--mode", "daily"])
+
+    (run,) = recorded_runs(cli_environment)
+    assert run.trigger is PipelineTrigger.MANUAL
+    assert run.status is RunStatus.FAILED

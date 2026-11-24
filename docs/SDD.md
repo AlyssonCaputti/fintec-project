@@ -61,7 +61,7 @@
 |---|---|---|---|
 | `finflow.common` | Configuração, logs JSON, relógio, erros de domínio, ponto de entrada das CLIs | `load_settings`, `load_holiday_calendar_config` (regras de feriados de `configs/calendars/`), `get_run_logger`, `Clock`, `FinFlowError` e derivados, `run_cli_step`, `ExitCode`, `RunStatus` | 1 |
 | `finflow.contracts` | Layouts das fontes e regras de chave (sem I/O) | `fund_daily_layouts` (`detect_layout`, `LAYOUT_COLUMNS`), `cnpj` (`normalize_cnpj`, `has_valid_check_digits`), `registry_layouts` (`detect_registry_layout`, `RegistryLayout`, `REGISTRY_LAYOUTS`), `cdi` (`parse_cdi_series`, `daily_factor_from_rate`, `CdiDailyRate`), `business_calendar` (`BusinessCalendar`, `easter_sunday`, `expand_holiday_dates`) | 1–4 |
-| `finflow.ops` | Banco de controle (tabelas e consultas) e trava de execução única | `SourceFileRegistry`, `BronzeIngestionRegistry`, `StepLock`, `PipelineRunRegistry`, `MetricsRecorder` | 1–7 |
+| `finflow.ops` | Banco de controle (tabelas e consultas) e trava de execução única | `SourceFileRegistry`, `BronzeIngestionRegistry`, `StepLock`, `PipelineRunRegistry`, `run_exclusively`, `MetricsRecorder` | 1–7 |
 | `finflow.extract` | Planejamento e download incremental | `plan_extraction`, `SourceExtractor`, CLI | 1 |
 | `finflow.profiling` | Perfil de arquivos reais (diagnóstico, fora do caminho crítico) | informe diário: `profile_archive`, `render_report`; cadastro: `profile_registry_file`, `check_hierarchy`, `iter_latest_snapshots`, `render_registry_report`; CDI: `profile_cdi_files`, `iter_cdi_files`, `render_cdi_report`; CLI | 1 |
 | `finflow.spark` | Criação da SparkSession a partir da config | `build_spark_session` | 2 |
@@ -131,7 +131,7 @@ data/
 |---|---|---|---|
 | `source_files` *(existe)* | uma verificação de arquivo | run_id, source, competence, url, status, sha256, etag, last_modified, size_bytes, landing_path, error_message, checked_at | sha256 do conteúdo |
 | `bronze_ingestions` | uma tentativa de ingerir um CSV de uma versão de arquivo | run_id, source, competence, source_file_sha256, csv_member, layout, status {INGESTED, QUARANTINED_UNKNOWN_LAYOUT, FAILED}, rows_read, rows_written, error_message, started_at, finished_at | `(source_file_sha256, csv_member)` com status INGESTED — índice único parcial |
-| `pipeline_runs` | uma execução de pipeline | run_id, pipeline, trigger {manual, schedule, backfill}, parameters (JSON), status {RUNNING, SUCCEEDED, PARTIAL, FAILED}, started_at, finished_at | run_id |
+| `pipeline_runs` *(existe)* | um evento de uma execução (`run_started` ou `run_finished`) | run_id, pipeline, event, status {RUNNING, SUCCEEDED, PARTIAL, FAILED}, trigger {manual, schedule, backfill} e parameters (JSON) no início, recorded_at | `(run_id, event)` — índice único |
 | `pipeline_metrics` | uma métrica de uma etapa de uma execução | run_id, step, metric_name, metric_value, recorded_at | `(run_id, step, metric_name)` |
 
 Regras de `bronze_ingestions`:
@@ -140,7 +140,12 @@ Regras de `bronze_ingestions`:
 - `competence` é a da versão de arquivo (`2020` no ZIP anual); a partição Delta `_competence` é o mês do CSV (`2020-03`), tirado do nome do membro.
 - Versão pendente: `DOWNLOADED` em `source_files` sem nenhum CSV encerrado (`INGESTED` ou `QUARANTINED_UNKNOWN_LAYOUT`), ou com algum CSV `FAILED` que ainda não foi `INGESTED` depois. Na retomada, CSVs já encerrados são pulados.
 
-`pipeline_runs` é o único lugar em que uma linha recebe o fechamento (status final e `finished_at`) — registrado como uma segunda linha de evento, não UPDATE: `run_started` e `run_finished`.
+`pipeline_runs` registra o fechamento (status final e `finished_at`) como uma segunda linha de evento, não UPDATE: `run_started` (status `RUNNING`) e `run_finished`. Triggers recusam UPDATE e DELETE, como em `bronze_ingestions`. A view `pipeline_run_summary` deriva uma linha por execução (`run_id, pipeline, trigger, parameters, status, started_at, finished_at`); sem `run_finished`, o status é `RUNNING` — se a trava da etapa estiver livre, é uma execução que morreu no meio.
+
+Regras de `pipeline_runs`:
+- Gravado por `ops.exclusive_run.run_exclusively`, chamado pelas CLIs de extract e bronze: `run_started` só depois de pegar a trava (uma execução recusada com saída 4 não aparece); `run_finished` sai num `finally`, então exceção vira `FAILED` antes de chegar ao ponto de entrada.
+- `trigger`: `backfill` na extração com `--mode backfill`, `manual` no resto até a Fase 6, quando o Airflow passa a informar `schedule`.
+- Profiling não grava: é diagnóstico, fora do caminho crítico.
 
 ### 5.3 Bronze
 
@@ -263,6 +268,7 @@ Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
 ## 9. Observabilidade
 
 - **Logs:** JSON em stderr, uma linha por evento, campos `timestamp`, `level`, `logger`, `message`, `run_id` + campos do evento. `run_id` não pode ser sobrescrito. Nunca linha bruta de cadastro nem dado pessoal.
+- **Execuções:** `pipeline_runs` (eventos de início e fim) e a view `pipeline_run_summary` respondem "o que rodou, quando, com que parâmetros e como terminou" sem ler log.
 - **Métricas:** `pipeline_metrics` (SPEC §9), gravadas por cada etapa ao fim.
 - **Alertas (Fase 7):** freshness da fonte > 36 h, volume ±50% vs. média de 4 semanas, layout desconhecido, qualquer FAILED.
 
@@ -307,7 +313,7 @@ Gates: lint, formatação, testes padrão, bandit, pip-audit, gitleaks — todos
 | Requisito (SPEC/BR) | Componente | Teste |
 |---|---|---|
 | BR-SRC-01..06 | `extract.http_downloader`, `extract.landing_zone`, `extract.source_extractor`, `extract.sources` | `tests/unit/extract/*`, `tests/integration/test_source_extractor.py` |
-| BR-RUN-01..02 | `common.logging`, `extract.source_extractor` | `test_logging.py`, `test_source_extractor.py` |
+| BR-RUN-01..02 | `common.logging`, `common.cli`, `extract.source_extractor`, `ops.pipeline_run_registry`, `ops.exclusive_run` | `test_logging.py`, `test_cli_entry_point.py`, `test_source_extractor.py`, `test_pipeline_run_registry.py`, `test_cli.py`, `test_bronze_cli_control.py` |
 | BR-RUN-04 | `ops.step_lock`, `extract.landing_zone`, CLIs de extract e bronze | `tests/unit/ops/test_step_lock.py`, `tests/integration/test_step_lock_processes.py` (dois processos), `test_cli.py`, `test_bronze_cli_control.py`, `test_landing_zone.py` |
 | BR-RUN-03..05 | `bronze.ingestor`, `bronze.delta_writer`, `ops.bronze_ingestion_registry` | `tests/unit/bronze/test_ingestor.py`, `tests/unit/ops/test_bronze_ingestion_registry.py`, `tests/spark/bronze/test_bronze_delta.py`, `tests/spark/bronze/test_bronze_cli.py` |
 | BR-NUM-01..02 (CDI) | `contracts.cdi` | `test_cdi.py`, `test_cdi_profiler.py` |

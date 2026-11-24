@@ -11,6 +11,8 @@ from finflow.common.clock import SystemClock
 from finflow.common.config import Settings, load_settings
 from finflow.common.logging import get_run_logger
 from finflow.ops.bronze_ingestion_registry import BronzeIngestionRegistry
+from finflow.ops.exclusive_run import run_exclusively
+from finflow.ops.pipeline_run_registry import PipelineRunRegistry, PipelineRunStart, PipelineTrigger
 from finflow.ops.step_lock import StepLock
 
 STEP_NAME = "bronze"
@@ -52,15 +54,30 @@ def main(arguments: Sequence[str] | None = None) -> int:
 def run_bronze(parsed_arguments: argparse.Namespace, run_id: str) -> RunStatus:
     settings = load_settings(parsed_arguments.env)
     sources = (parsed_arguments.source,) if parsed_arguments.source else FUND_DAILY_REPORT_SOURCES
-    registry = BronzeIngestionRegistry(settings.control_database_path)
+    run_start = PipelineRunStart(
+        run_id=run_id,
+        pipeline=STEP_NAME,
+        trigger=PipelineTrigger.MANUAL,
+        parameters={"source": parsed_arguments.source},
+    )
     # Pendências só são lidas com a trava: duas Bronzes na mesma versão terminariam em
     # IntegrityError no índice único, que é bug (saída 3), e não concorrência.
-    with StepLock(settings.lock_directory, STEP_NAME):
-        if not registry.pending_versions(sources):
-            # Sem nada pendente não vale pagar os ~20 s de subida da JVM.
-            get_run_logger(__name__, run_id).info("nenhuma versão pendente para a bronze")
-            return RunStatus.SUCCEEDED
-        summary = ingest_with_spark(settings, registry, sources, run_id)
+    return run_exclusively(
+        StepLock(settings.lock_directory, STEP_NAME),
+        PipelineRunRegistry(settings.control_database_path),
+        run_start,
+        SystemClock(),
+        lambda: ingest_pending_versions(settings, sources, run_id),
+    )
+
+
+def ingest_pending_versions(settings: Settings, sources: Sequence[str], run_id: str) -> RunStatus:
+    registry = BronzeIngestionRegistry(settings.control_database_path)
+    if not registry.pending_versions(sources):
+        # Sem nada pendente não vale pagar os ~20 s de subida da JVM.
+        get_run_logger(__name__, run_id).info("nenhuma versão pendente para a bronze")
+        return RunStatus.SUCCEEDED
+    summary = ingest_with_spark(settings, registry, sources, run_id)
     return RunStatus.PARTIAL if summary.has_failures else RunStatus.SUCCEEDED
 
 

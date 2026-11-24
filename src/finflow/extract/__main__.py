@@ -15,6 +15,8 @@ from finflow.extract.http_downloader import HttpDownloader
 from finflow.extract.landing_zone import LandingZone
 from finflow.extract.source_extractor import SourceExtractor
 from finflow.extract.sources import ExtractionMode, plan_extraction
+from finflow.ops.exclusive_run import run_exclusively
+from finflow.ops.pipeline_run_registry import PipelineRunRegistry, PipelineRunStart, PipelineTrigger
 from finflow.ops.source_file_registry import SourceFileRegistry
 from finflow.ops.step_lock import StepLock
 
@@ -64,6 +66,42 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
 def run_extraction(parsed_arguments: argparse.Namespace, run_id: str) -> RunStatus:
     settings = load_settings(parsed_arguments.env)
+    # A trava vem antes de qualquer requisição: uma segunda extração sai sem tocar na rede.
+    extraction_lock = StepLock(settings.lock_directory, STEP_NAME)
+    run_start = PipelineRunStart(
+        run_id=run_id,
+        pipeline=STEP_NAME,
+        trigger=trigger_for(parsed_arguments.mode),
+        parameters=extraction_parameters(parsed_arguments),
+    )
+    return run_exclusively(
+        extraction_lock,
+        PipelineRunRegistry(settings.control_database_path),
+        run_start,
+        SystemClock(),
+        lambda: extract_planned_files(settings, parsed_arguments, run_id, extraction_lock),
+    )
+
+
+def trigger_for(mode: ExtractionMode) -> PipelineTrigger:
+    # Até a Fase 6 não há agendador: fora o backfill, toda execução é manual.
+    return PipelineTrigger.BACKFILL if mode is ExtractionMode.BACKFILL else PipelineTrigger.MANUAL
+
+
+def extraction_parameters(parsed_arguments: argparse.Namespace) -> dict[str, str | None]:
+    return {
+        "mode": parsed_arguments.mode.value,
+        "start": str(parsed_arguments.start) if parsed_arguments.start else None,
+        "end": str(parsed_arguments.end) if parsed_arguments.end else None,
+    }
+
+
+def extract_planned_files(
+    settings: Settings,
+    parsed_arguments: argparse.Namespace,
+    run_id: str,
+    extraction_lock: StepLock,
+) -> RunStatus:
     planned_files = plan_extraction(
         parsed_arguments.mode,
         today_in_brazil(SystemClock()),
@@ -75,8 +113,7 @@ def run_extraction(parsed_arguments: argparse.Namespace, run_id: str) -> RunStat
         headers={"User-Agent": settings.http.user_agent},
         follow_redirects=True,
     )
-    # A trava vem antes de qualquer requisição: uma segunda extração sai sem tocar na rede.
-    with StepLock(settings.lock_directory, STEP_NAME) as extraction_lock, http_client:
+    with http_client:
         extractor = build_extractor(settings, http_client)
         summary = extractor.extract(run_id, planned_files, extraction_lock)
     return summary.run_status
