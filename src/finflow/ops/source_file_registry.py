@@ -33,6 +33,18 @@ class FileCheck:
 
 
 @dataclass(frozen=True)
+class SourceFreshness:
+    """Uma linha da view source_freshness; horários em UTC, Last-Modified como veio da fonte."""
+
+    source: str
+    latest_competence: str
+    last_source_modified: str | None
+    last_successful_check_at: str
+    hours_since_successful_check: float
+    last_download_at: str | None
+
+
+@dataclass(frozen=True)
 class StoredFileVersion:
     sha256: str
     etag: str | None
@@ -68,6 +80,38 @@ SCHEMA_STATEMENTS = (
     CREATE INDEX IF NOT EXISTS idx_source_files_lookup
         ON source_files (source, competence, status, check_id)
     """,
+    # "Os dados de ontem chegaram?" numa consulta. Verificação bem-sucedida = a fonte
+    # respondeu e o conteúdo está na landing (novo ou igual ao anterior). O Last-Modified é o
+    # da competência mais recente, porque é ela que a fonte republica todo dia.
+    """
+    CREATE VIEW IF NOT EXISTS source_freshness AS
+    WITH successful_checks AS (
+        SELECT check_id, source, competence, status, last_modified, checked_at
+          FROM source_files
+         WHERE status IN ('DOWNLOADED', 'SKIPPED_UNCHANGED')
+    ),
+    checks_per_source AS (
+        SELECT source,
+               MAX(competence) AS latest_competence,
+               MAX(checked_at) AS last_successful_check_at,
+               MAX(CASE WHEN status = 'DOWNLOADED' THEN checked_at END) AS last_download_at
+          FROM successful_checks
+         GROUP BY source
+    )
+    SELECT per_source.source,
+           per_source.latest_competence,
+           (SELECT newest.last_modified
+              FROM successful_checks AS newest
+             WHERE newest.source = per_source.source
+               AND newest.competence = per_source.latest_competence
+             ORDER BY newest.check_id DESC
+             LIMIT 1) AS last_source_modified,
+           per_source.last_successful_check_at,
+           ROUND((julianday('now') - julianday(per_source.last_successful_check_at)) * 24, 1)
+               AS hours_since_successful_check,
+           per_source.last_download_at
+      FROM checks_per_source AS per_source
+    """,
 )
 
 INSERT_CHECK = """
@@ -79,6 +123,13 @@ INSERT_CHECK = """
 
 # Verificações sem mudança também entram: elas trazem o ETag mais recente do servidor,
 # e sem isso a requisição condicional seguinte usaria um ETag velho e baixaria tudo de novo.
+SELECT_FRESHNESS = """
+    SELECT source, latest_competence, last_source_modified, last_successful_check_at,
+           hours_since_successful_check, last_download_at
+      FROM source_freshness
+     ORDER BY source
+"""
+
 SELECT_LATEST_VERSION = """
     SELECT sha256, etag, last_modified, landing_path
       FROM source_files
@@ -127,6 +178,11 @@ class SourceFileRegistry:
         return StoredFileVersion(
             sha256=sha256, etag=etag, last_modified=last_modified, landing_path=landing_path
         )
+
+    def freshness_by_source(self) -> list[SourceFreshness]:
+        with self._connect() as connection:
+            rows = connection.execute(SELECT_FRESHNESS).fetchall()
+        return [SourceFreshness(*row) for row in rows]
 
     def count_checks(self, status: FileCheckStatus | None = None) -> int:
         query = "SELECT COUNT(*) FROM source_files"

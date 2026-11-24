@@ -134,6 +134,13 @@ data/
 | `pipeline_runs` *(existe)* | um evento de uma execução (`run_started` ou `run_finished`) | run_id, pipeline, event, status {RUNNING, SUCCEEDED, PARTIAL, FAILED}, trigger {manual, schedule, backfill} e parameters (JSON) no início, recorded_at | `(run_id, event)` — índice único |
 | `pipeline_metrics` | uma métrica de uma etapa de uma execução | run_id, step, metric_name, metric_value, recorded_at | `(run_id, step, metric_name)` |
 
+Views de leitura (derivadas, nunca gravadas):
+
+| View | Grão | Colunas | Para quê |
+|---|---|---|---|
+| `source_freshness` | uma fonte | source, latest_competence, last_source_modified (header `Last-Modified` da última verificação bem-sucedida da competência mais recente, como veio da fonte), last_successful_check_at, hours_since_successful_check (contra o relógio do SQLite), last_download_at | "os dados de ontem chegaram?" numa consulta; `make freshness` imprime. Verificação bem-sucedida = `DOWNLOADED` ou `SKIPPED_UNCHANGED`. Fonte só com falhas não aparece — a ausência é o alerta |
+| `pipeline_run_summary` | uma execução | ver `pipeline_runs` abaixo | estado de cada execução |
+
 Regras de `bronze_ingestions`:
 - `csv_member` nulo = falha da versão inteira (ZIP corrompido, arquivo da landing ausente ou com hash diferente).
 - CSV vazio (sem cabeçalho) é gravado como `QUARANTINED_UNKNOWN_LAYOUT`, com `CSV vazio` em `error_message` e `EMPTY_FILE` no alerta do log.
@@ -187,6 +194,7 @@ Modelos e grãos na SPEC §6. Cada mart declara `meta.grain` e tem teste de unic
 | `python -m finflow.extract` | `--mode daily\|weekly\|backfill`, `--start/--end AAAA-MM` (só backfill), `--env` | baixa versões novas | `source_files` |
 | `python -m finflow.profiling` | `--report fund_daily\|registry\|cdi` (padrão `fund_daily`), `--output` (padrão `docs/profiling/<relatório>_report.md`), `--env` | perfila a landing | relatório Markdown |
 | `python -m finflow.bronze` | `--env`, `--source` (opcional) | ingere versões baixadas e ainda não ingeridas | Bronze + `bronze_ingestions` |
+| `python -m finflow.ops freshness` | `--env` | lê a view `source_freshness` (só leitura; sem trava nem `pipeline_runs`) | tabela no stdout |
 | `python -m finflow.silver` | `--env`, `--full-rebuild` | transforma competências afetadas | Silver + quarentena |
 | `python -m finflow.reconciliation` | `--env`, `--as-of AAAA-MM-DD` | reconcilia | `nav_reconciliation` |
 | `python -m finflow.export` | `--env` | exporta Silver | Parquet |
@@ -268,6 +276,7 @@ Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
 ## 9. Observabilidade
 
 - **Logs:** JSON em stderr, uma linha por evento, campos `timestamp`, `level`, `logger`, `message`, `run_id` + campos do evento. `run_id` não pode ser sobrescrito. Nunca linha bruta de cadastro nem dado pessoal.
+- **Frescor:** view `source_freshness` (`make freshness`); o alerta de > 36 h da Fase 7 lê dela.
 - **Execuções:** `pipeline_runs` (eventos de início e fim) e a view `pipeline_run_summary` respondem "o que rodou, quando, com que parâmetros e como terminou" sem ler log.
 - **Métricas:** `pipeline_metrics` (SPEC §9), gravadas por cada etapa ao fim.
 - **Alertas (Fase 7):** freshness da fonte > 36 h, volume ±50% vs. média de 4 semanas, layout desconhecido, qualquer FAILED.

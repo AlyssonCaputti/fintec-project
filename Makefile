@@ -18,7 +18,7 @@ else
 endif
 SPARK_RUN := $(SPARK_SHELL) scripts/spark/run.sh
 
-.PHONY: setup lock lint format test security extract profile clean
+.PHONY: setup lock lint format test security extract profile freshness clean
 .PHONY: setup-spark lock-spark test-spark bronze
 
 setup:
@@ -51,6 +51,9 @@ extract:
 
 profile:
 	$(PYTHON) -m finflow.profiling $(ARGS)
+
+freshness:
+	$(PYTHON) -m finflow.ops freshness $(ARGS)
 
 setup-spark:
 	$(SPARK_SHELL) scripts/spark/setup_spark.sh
