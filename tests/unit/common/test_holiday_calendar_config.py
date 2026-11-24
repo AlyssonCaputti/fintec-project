@@ -89,8 +89,18 @@ def test_missing_calendar_file_is_configuration_error(tmp_path: Path) -> None:
         ("    month: 12\n    day: 25\n", "    month: 2\n    day: 30\n"),
         ("    date: 2021-03-15\n", "    date: 15/03/2021\n"),
         ("  first_year: 2020\n", ""),
+        ("  first_year: 2020\n", "  first_year: 2030\n"),
+        ("    first_year: 2024\n", "    first_year: 2024\n    last_year: 2010\n"),
+        ("    date: 2021-03-15\n", "    date: 2025-03-15\n"),
     ],
-    ids=["impossible-day", "one-off-date-not-iso", "missing-coverage-year"],
+    ids=[
+        "impossible-day",
+        "one-off-date-not-iso",
+        "missing-coverage-year",
+        "inverted-coverage",
+        "inverted-rule-validity",
+        "one-off-outside-coverage",
+    ],
 )
 def test_invalid_calendar_is_configuration_error(
     tmp_path: Path, original_text: str, broken_text: str

@@ -2,7 +2,7 @@
 
 import calendar
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import date, timedelta
 
 from finflow.common.errors import CalendarCoverageError
@@ -115,7 +115,7 @@ class BusinessCalendar:
             raise CalendarCoverageError(day, self.first_year, self.last_year)
 
 
-def _every_day(first_year: int, last_year: int) -> Iterable[date]:
+def _every_day(first_year: int, last_year: int) -> Iterator[date]:
     day = date(first_year, 1, 1)
     last_day = date(last_year, 12, 31)
     while day <= last_day:

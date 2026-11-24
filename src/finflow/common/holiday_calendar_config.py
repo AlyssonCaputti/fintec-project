@@ -66,7 +66,7 @@ def load_holiday_calendar_config(config_path: Path | None = None) -> HolidayCale
 
 def _build_holiday_calendar_config(raw_config: dict[str, Any]) -> HolidayCalendarConfig:
     coverage = raw_config["coverage"]
-    return HolidayCalendarConfig(
+    config = HolidayCalendarConfig(
         first_year=int(coverage["first_year"]),
         last_year=int(coverage["last_year"]),
         fixed_holidays=tuple(
@@ -84,6 +84,20 @@ def _build_holiday_calendar_config(raw_config: dict[str, Any]) -> HolidayCalenda
             for raw_holiday in raw_config["one_off_holidays"] or ()
         ),
     )
+    _ensure_consistent(config)
+    return config
+
+
+def _ensure_consistent(config: HolidayCalendarConfig) -> None:
+    # Erro de configuração tem de aparecer no carregamento, não ao consultar uma data.
+    if config.first_year > config.last_year:
+        raise ValueError(f"cobertura invertida: {config.first_year} > {config.last_year}")
+    for rule in config.fixed_holidays:
+        if rule.first_year and rule.last_year and rule.first_year > rule.last_year:
+            raise ValueError(f"vigência invertida no feriado {rule.name!r}")
+    for holiday in config.one_off_holidays:
+        if not config.first_year <= holiday.holiday_date.year <= config.last_year:
+            raise ValueError(f"feriado avulso {holiday.name!r} fora da cobertura")
 
 
 def _build_fixed_rule(raw_rule: dict[str, Any]) -> FixedHolidayRule:

@@ -107,7 +107,7 @@ divergência_rel(t)   = |divergência(t)| / net_asset_value(t−1)
 |---|---|
 | BR-REC-01 | `MATCHED` se `|divergência| <= 1,00` (arredondamento); `WITHIN_TOLERANCE` se `divergência_rel <= 0,5%`; senão `DIVERGENT`. |
 | BR-REC-02 | Dias com eventos conhecidos que quebram a identidade são `EXPLAINED` com motivo: come-cotas (último dia útil de maio e novembro), primeiro dia da série, retomada após lacuna. |
-| BR-REC-03 | Lacuna de dias úteis entre t−1 e t (calendário ANBIMA/B3) → `GAP` com nº de dias faltantes; não se compara através da lacuna. |
+| BR-REC-03 | Lacuna de dias úteis entre t−1 e t (calendário ANBIMA, o mesmo que rege a publicação do CDI) → `GAP` com nº de dias faltantes; não se compara através da lacuna. |
 | BR-REC-04 | Variação diária de cota acima de ±20% → flag `QUOTA_JUMP` (possível desdobramento/erro de envio). |
 | BR-REC-05 | Informe sem correspondência no cadastro na `reference_date` → `ORPHAN_REGISTRY`. Informe de entidade com situação cancelada antes da data → `STATUS_MISMATCH`. |
 | BR-REC-06 | Divergência é tratada como **indício**, não erro da fonte; relatório mostra os maiores valores absolutos e a taxa por tipo de fundo. |
