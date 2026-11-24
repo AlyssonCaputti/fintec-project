@@ -94,6 +94,19 @@ class LandingIntegrityError(FinFlowError):
     """Arquivo da landing ausente ou com SHA-256 diferente do registrado na extração."""
 
 
+class InsufficientDiskSpaceError(FinFlowError):
+    """Sem espaço para descompactar a versão na staging; ela falha antes de escrever nada."""
+
+    def __init__(self, archive_name: str, required_bytes: int, free_bytes: int) -> None:
+        super().__init__(
+            f"espaço insuficiente para descompactar {archive_name}: "
+            f"{required_bytes} bytes necessários, {free_bytes} livres"
+        )
+        self.archive_name = archive_name
+        self.required_bytes = required_bytes
+        self.free_bytes = free_bytes
+
+
 class BronzeWriteError(FinFlowError):
     """A escrita na Bronze falhou ou não fechou a contagem; a versão não avança (BR-RUN-03)."""
 

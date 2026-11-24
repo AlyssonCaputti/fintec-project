@@ -2,12 +2,13 @@ from pathlib import Path
 
 import pytest
 
+from finflow.bronze import staging
 from finflow.bronze.staging import (
     QuarantineReason,
     competence_of_member,
     stage_archive,
 )
-from finflow.common.errors import CorruptedArchiveError
+from finflow.common.errors import CorruptedArchiveError, InsufficientDiskSpaceError
 from finflow.contracts.fund_daily_layouts import FundDailyLayout
 from tests.bronze_fixtures import (
     UNKNOWN_HEADER_FIXTURE,
@@ -143,3 +144,38 @@ def test_competence_comes_from_monthly_member_name(
     member_name: str, expected_competence: str
 ) -> None:
     assert competence_of_member(member_name, "2020") == expected_competence
+
+
+def test_not_enough_disk_space_fails_before_writing_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive_path = build_zip(tmp_path / "version.zip", {V2_FIXTURE: fixture_bytes(V2_FIXTURE)})
+    staging_directory = tmp_path / "staging"
+    monkeypatch.setattr(staging, "free_bytes_at", lambda directory: 0)
+
+    with pytest.raises(InsufficientDiskSpaceError) as error_info:
+        stage_archive(archive_path, staging_directory, "2023-12")
+
+    uncompressed_bytes = len(fixture_bytes(V2_FIXTURE))
+    assert error_info.value.required_bytes > uncompressed_bytes
+    assert error_info.value.free_bytes == 0
+    assert "version.zip" in str(error_info.value)
+    assert not any(staging_directory.iterdir())
+
+
+def test_required_space_counts_the_csvs_plus_margin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive_path = build_zip(tmp_path / "version.zip", {V2_FIXTURE: fixture_bytes(V2_FIXTURE)})
+    uncompressed_bytes = len(fixture_bytes(V2_FIXTURE))
+    required_bytes = (
+        int(uncompressed_bytes * staging.STAGING_SIZE_OVERHEAD_RATIO)
+        + staging.FREE_SPACE_SAFETY_MARGIN_BYTES
+    )
+
+    monkeypatch.setattr(staging, "free_bytes_at", lambda directory: required_bytes)
+    assert stage_archive(archive_path, tmp_path / "enough", "2023-12").staged_csvs
+
+    monkeypatch.setattr(staging, "free_bytes_at", lambda directory: required_bytes - 1)
+    with pytest.raises(InsufficientDiskSpaceError):
+        stage_archive(archive_path, tmp_path / "short", "2023-12")

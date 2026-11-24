@@ -6,6 +6,7 @@ em streaming, uma linha por vez, e o Spark lê o resultado como texto puro (ADR-
 
 import io
 import re
+import shutil
 import zipfile
 import zlib
 from dataclasses import dataclass
@@ -13,7 +14,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import IO
 
-from finflow.common.errors import CorruptedArchiveError, UnknownLayoutError
+from finflow.common.errors import (
+    CorruptedArchiveError,
+    InsufficientDiskSpaceError,
+    UnknownLayoutError,
+)
 from finflow.contracts.fund_daily_layouts import SOURCE_ENCODING, FundDailyLayout, detect_layout
 
 CSV_SUFFIX = ".csv"
@@ -25,6 +30,11 @@ STAGING_FIELD_SEPARATOR = "\t"
 FIRST_DATA_LINE_NUMBER = 2
 MONTHLY_MEMBER_PATTERN = re.compile(r"inf_diario_fi_(\d{4})(\d{2})\.csv$", re.IGNORECASE)
 ARCHIVE_READ_ERRORS = (zipfile.BadZipFile, zlib.error, EOFError)
+# A staging acrescenta número da linha e tab a cada linha (~6% em linhas de ~100 bytes).
+STAGING_SIZE_OVERHEAD_RATIO = 1.15
+# Folga para o Spark e o Delta escreverem enquanto a staging existe; o aceite da Fase 2
+# terminou com 48 MB livres no WSL.
+FREE_SPACE_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024
 
 
 class QuarantineReason(StrEnum):
@@ -78,6 +88,7 @@ def stage_archive(
             csv_member_names = [name for name in member_names if _is_csv(name)]
             if not csv_member_names:
                 raise CorruptedArchiveError(archive_path.name, "nenhum CSV dentro do ZIP")
+            _ensure_staging_space(archive, csv_member_names, staging_directory, archive_path.name)
             outcomes = [
                 _stage_member(
                     archive, member_name, staging_directory, member_index, fallback_competence
@@ -93,6 +104,25 @@ def stage_archive(
         ),
         ignored_members=tuple(name for name in member_names if not _is_csv(name)),
     )
+
+
+def free_bytes_at(directory: Path) -> int:
+    return shutil.disk_usage(directory).free
+
+
+def _ensure_staging_space(
+    archive: zipfile.ZipFile,
+    csv_member_names: list[str],
+    staging_directory: Path,
+    archive_name: str,
+) -> None:
+    """Confere o espaço antes de descompactar: o anual de 2020 ocupa ~422 MB na staging."""
+    uncompressed_bytes = sum(archive.getinfo(name).file_size for name in csv_member_names)
+    required_bytes = int(uncompressed_bytes * STAGING_SIZE_OVERHEAD_RATIO)
+    required_bytes += FREE_SPACE_SAFETY_MARGIN_BYTES
+    free_bytes = free_bytes_at(staging_directory)
+    if free_bytes < required_bytes:
+        raise InsufficientDiskSpaceError(archive_name, required_bytes, free_bytes)
 
 
 def _is_csv(member_name: str) -> bool:

@@ -9,7 +9,12 @@ from pathlib import Path
 from finflow.bronze.staging import QuarantinedCsv, StagedArchive, StagedCsv, stage_archive
 from finflow.bronze.writer import BronzeTableWriter, CsvWriteRequest
 from finflow.common.clock import Clock
-from finflow.common.errors import BronzeWriteError, CorruptedArchiveError, LandingIntegrityError
+from finflow.common.errors import (
+    BronzeWriteError,
+    CorruptedArchiveError,
+    InsufficientDiskSpaceError,
+    LandingIntegrityError,
+)
 from finflow.common.hashing import sha256_of_file
 from finflow.common.logging import RunLogger, get_run_logger
 from finflow.ops.bronze_ingestion_registry import (
@@ -21,7 +26,8 @@ from finflow.ops.bronze_ingestion_registry import (
 
 # Mesmos nomes do catálogo da extração; a Bronze conversa com ela só pelo banco de controle.
 FUND_DAILY_REPORT_SOURCES = ("fund_daily_report", "fund_daily_report_history")
-VERSION_LEVEL_ERRORS = (LandingIntegrityError, CorruptedArchiveError)
+# Sem espaço, a versão falha inteira e continua pendente para a próxima execução.
+VERSION_LEVEL_ERRORS = (LandingIntegrityError, CorruptedArchiveError, InsufficientDiskSpaceError)
 
 
 @dataclass(frozen=True)

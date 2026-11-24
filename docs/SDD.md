@@ -114,7 +114,7 @@ data/
 │   └── .incoming/<uuid>.part                        temporários (limpos a cada execução)
 ├── ops/control.sqlite3                              banco de controle
 ├── ops/locks/<etapa>.lock                           trava de execução única (ADR-0005; nunca apagado)
-├── staging/bronze/<sha256>/                         CSVs descompactados de uma versão (transitório, apagado ao fim de cada versão)
+├── staging/bronze/<sha256>/                         CSVs descompactados de uma versão (transitório, apagado ao fim de cada versão; espaço conferido antes)
 ├── lakehouse/
 │   ├── bronze/fund_daily_report/                    Delta, particionada por _competence
 │   ├── bronze/fund_registry/ ...                    Delta, particionada por _snapshot_date
@@ -264,6 +264,7 @@ Limites e contratos:
 | Layout desconhecido | `UnknownLayoutError` | quarentena do CSV + alerta, segue |
 | ZIP truncado, CRC inválido ou sem CSV | `CorruptedArchiveError` | FAILED da versão (`csv_member` nulo), segue |
 | Landing ausente ou com SHA-256 diferente | `LandingIntegrityError` | FAILED da versão, segue |
+| Sem espaço em disco para a staging (soma dos `ZipInfo.file_size` dos CSVs × 1,15 + 64 MB de folga > livre) | `InsufficientDiskSpaceError` | FAILED da versão antes de descompactar, segue; a versão continua pendente |
 | Escrita Delta falhou ou contagem não fecha | `BronzeWriteError` / verificação BR-RUN-05 | FAILED do CSV, segue; a versão volta como pendente |
 | Data fora do calendário de dias úteis | `CalendarCoverageError` | aborta, saída ≠ 0; estender `coverage` em `configs/calendars/` |
 | Registro inválido | código BR-VAL | quarentena da linha, segue |

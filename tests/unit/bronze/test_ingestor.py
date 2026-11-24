@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from finflow.bronze import staging
 from finflow.bronze.ingestor import BronzeIngestor
 from finflow.bronze.writer import CsvWriteRequest
 from finflow.common.clock import FixedClock
@@ -305,3 +306,19 @@ def test_file_level_faults_match_the_manifest_br_fix_02(
     )
     # run_status PARTIAL do manifesto para o ZIP truncado.
     assert summary.has_failures
+
+
+def test_version_without_staging_space_fails_and_stays_pending(
+    scenario: BronzeScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sha256 = scenario.publish_version({V2_FIXTURE: fixture_bytes(V2_FIXTURE)}, "2023-12")
+    monkeypatch.setattr(staging, "free_bytes_at", lambda directory: 0)
+
+    summary = scenario.ingestor().ingest("run-1")
+
+    assert summary.failed_units == 1
+    assert scenario.table.total_rows == 0
+    (failure,) = scenario.registry().ingestions_of_version(sha256)
+    assert (failure.csv_member, failure.status) == (None, BronzeIngestionStatus.FAILED)
+    assert "espaço insuficiente" in (failure.error_message or "")
+    assert [version.sha256 for version in scenario.ingestor().pending_versions()] == [sha256]
