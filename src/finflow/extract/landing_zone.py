@@ -3,8 +3,10 @@
 import uuid
 from pathlib import Path
 
+from finflow.common.errors import StepLockNotHeldError
 from finflow.common.hashing import sha256_of_file
 from finflow.extract.sources import SourceFile
+from finflow.ops.step_lock import StepLock
 
 INCOMING_DIRECTORY_NAME = ".incoming"
 
@@ -19,8 +21,11 @@ class LandingZone:
         # A área temporária fica dentro da landing para o rename ser atômico (mesmo filesystem).
         return self._incoming_directory / f"{uuid.uuid4().hex}.part"
 
-    def discard_abandoned_downloads(self) -> int:
-        """Apaga .part deixados por um processo interrompido. Seguro: uma execução por vez."""
+    def discard_abandoned_downloads(self, extraction_lock: StepLock) -> int:
+        """Apaga .part deixados por um processo interrompido (BR-RUN-04)."""
+        # Sem a trava, um .part "abandonado" pode ser o download em curso de outra extração.
+        if not extraction_lock.is_held:
+            raise StepLockNotHeldError(extraction_lock.step_name, "descartar downloads abandonados")
         abandoned_files = list(self._incoming_directory.glob("*.part"))
         for abandoned_file in abandoned_files:
             abandoned_file.unlink(missing_ok=True)

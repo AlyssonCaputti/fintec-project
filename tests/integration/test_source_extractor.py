@@ -11,6 +11,7 @@ from finflow.extract.landing_zone import LandingZone
 from finflow.extract.source_extractor import ExtractionSummary, SourceExtractor
 from finflow.extract.sources import SourceFile, fund_daily_report_file
 from finflow.ops.source_file_registry import FileCheckStatus, SourceFileRegistry
+from finflow.ops.step_lock import StepLock
 from tests.fakes import (
     FAST_HTTP_SETTINGS,
     FakeFileServer,
@@ -30,6 +31,7 @@ class ExtractionEnvironment:
         self.file_server = FakeFileServer()
         self.landing_directory = data_directory / "landing"
         self.registry = SourceFileRegistry(data_directory / "ops" / "control.sqlite3")
+        self.lock_directory = data_directory / "ops" / "locks"
         downloader = HttpDownloader(
             self.file_server.client(), FAST_HTTP_SETTINGS, sleep=lambda _: None
         )
@@ -41,7 +43,8 @@ class ExtractionEnvironment:
         )
 
     def run(self, run_id: str, *source_files: SourceFile) -> ExtractionSummary:
-        return self.extractor.extract(run_id, source_files)
+        with StepLock(self.lock_directory, "extract") as extraction_lock:
+            return self.extractor.extract(run_id, source_files, extraction_lock)
 
     def has_incoming_files(self) -> bool:
         return any((self.landing_directory / ".incoming").iterdir())

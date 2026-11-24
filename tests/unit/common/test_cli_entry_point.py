@@ -3,6 +3,7 @@ import uuid
 import pytest
 
 from finflow.common.cli import ExitCode, RunStatus, run_cli_step
+from finflow.common.errors import AnotherRunInProgressError
 from tests.cli_support import json_log_entries
 
 pytestmark = pytest.mark.usefixtures("isolated_root_logging")
@@ -54,3 +55,17 @@ def test_unexpected_error_exits_with_three_and_logs_the_stack_trace_as_json(
 
 def test_a_status_that_does_not_end_a_run_is_treated_as_a_bug() -> None:
     assert run_cli_step("extract", lambda run_id: RunStatus.RUNNING) == ExitCode.UNEXPECTED_ERROR
+
+
+def test_another_run_in_progress_exits_with_four_and_logs_a_warning(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def refuse_because_locked(run_id: str) -> RunStatus:
+        raise AnotherRunInProgressError("extract")
+
+    exit_code = run_cli_step("extract", refuse_because_locked)
+
+    assert exit_code == ExitCode.ANOTHER_RUN_IN_PROGRESS
+    (log_entry,) = json_log_entries(capsys.readouterr().err)
+    assert log_entry["level"] == "WARNING"
+    assert "exception" not in log_entry

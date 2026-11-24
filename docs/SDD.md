@@ -61,7 +61,7 @@
 |---|---|---|---|
 | `finflow.common` | Configuração, logs JSON, relógio, erros de domínio, ponto de entrada das CLIs | `load_settings`, `load_holiday_calendar_config` (regras de feriados de `configs/calendars/`), `get_run_logger`, `Clock`, `FinFlowError` e derivados, `run_cli_step`, `ExitCode`, `RunStatus` | 1 |
 | `finflow.contracts` | Layouts das fontes e regras de chave (sem I/O) | `fund_daily_layouts` (`detect_layout`, `LAYOUT_COLUMNS`), `cnpj` (`normalize_cnpj`, `has_valid_check_digits`), `registry_layouts` (`detect_registry_layout`, `RegistryLayout`, `REGISTRY_LAYOUTS`), `cdi` (`parse_cdi_series`, `daily_factor_from_rate`, `CdiDailyRate`), `business_calendar` (`BusinessCalendar`, `easter_sunday`, `expand_holiday_dates`) | 1–4 |
-| `finflow.ops` | Banco de controle (tabelas e consultas) | `SourceFileRegistry`, `BronzeIngestionRegistry`, `PipelineRunRegistry`, `MetricsRecorder` | 1–7 |
+| `finflow.ops` | Banco de controle (tabelas e consultas) e trava de execução única | `SourceFileRegistry`, `BronzeIngestionRegistry`, `StepLock`, `PipelineRunRegistry`, `MetricsRecorder` | 1–7 |
 | `finflow.extract` | Planejamento e download incremental | `plan_extraction`, `SourceExtractor`, CLI | 1 |
 | `finflow.profiling` | Perfil de arquivos reais (diagnóstico, fora do caminho crítico) | informe diário: `profile_archive`, `render_report`; cadastro: `profile_registry_file`, `check_hierarchy`, `iter_latest_snapshots`, `render_registry_report`; CDI: `profile_cdi_files`, `iter_cdi_files`, `render_cdi_report`; CLI | 1 |
 | `finflow.spark` | Criação da SparkSession a partir da config | `build_spark_session` | 2 |
@@ -113,6 +113,7 @@ data/
 ├── landing/<source>/<competence>/<sha256>.<ext>     imutável, endereçado por conteúdo
 │   └── .incoming/<uuid>.part                        temporários (limpos a cada execução)
 ├── ops/control.sqlite3                              banco de controle
+├── ops/locks/<etapa>.lock                           trava de execução única (ADR-0005; nunca apagado)
 ├── staging/bronze/<sha256>/                         CSVs descompactados de uma versão (transitório, apagado ao fim de cada versão)
 ├── lakehouse/
 │   ├── bronze/fund_daily_report/                    Delta, particionada por _competence
@@ -185,9 +186,9 @@ Modelos e grãos na SPEC §6. Cada mart declara `meta.grain` e tem teste de unic
 | `python -m finflow.reconciliation` | `--env`, `--as-of AAAA-MM-DD` | reconcilia | `nav_reconciliation` |
 | `python -m finflow.export` | `--env` | exporta Silver | Parquet |
 
-**Códigos de saída (todas as CLIs):** `0` sucesso · `1` execução parcial (alguma unidade falhou e foi registrada) · `2` argumentos inválidos (argparse) · `3` erro inesperado (bug), capturado só no ponto de entrada e logado com stack trace · qualquer outro = falha do processo (JVM, sinal).
+**Códigos de saída (todas as CLIs):** `0` sucesso · `1` execução parcial (alguma unidade falhou e foi registrada) · `2` argumentos inválidos (argparse) · `3` erro inesperado (bug), capturado só no ponto de entrada e logado com stack trace · `4` outra execução da mesma etapa em andamento (BR-RUN-04; nada foi feito, WARNING no log) · qualquer outro = falha do processo (JVM, sinal).
 
-Todas as CLIs passam por `finflow.common.cli.run_cli_step`, que configura o log JSON, gera o `run_id`, traduz o `RunStatus` final da etapa (`SUCCEEDED` → 0, `PARTIAL` → 1) e é o único lugar com captura ampla (→ 3). O argparse roda antes, então argumento inválido sai com 2 sem log de execução.
+Todas as CLIs passam por `finflow.common.cli.run_cli_step`, que configura o log JSON, gera o `run_id`, traduz o `RunStatus` final da etapa (`SUCCEEDED` → 0, `PARTIAL` → 1), transforma `AnotherRunInProgressError` em 4 e é o único lugar com captura ampla (→ 3). O argparse roda antes, então argumento inválido sai com 2 sem log de execução.
 
 ### 6.2 Configuração
 
@@ -226,6 +227,7 @@ cvm_daily
 
 | Etapa | Mecanismo | O que acontece numa reexecução |
 |---|---|---|
+| Todas | `StepLock` por etapa (ADR-0005), pego antes de qualquer efeito | uma segunda execução simultânea sai com 4 sem tocar em nada |
 | Extração | GET condicional + sha256; landing endereçada por conteúdo | nada é baixado nem gravado de novo |
 | Bronze | índice único `(sha256, csv_member)` INGESTED; escrita Delta transacional antes do registro | versão já ingerida é pulada; falha no meio não deixa registro INGESTED, então a reexecução regrava do zero a partir de um commit Delta inexistente |
 | Silver | MERGE por chave natural + `record_hash` | linhas iguais não mudam; log de mudanças não duplica |
@@ -252,6 +254,8 @@ Limites e contratos:
 | Escrita Delta falhou ou contagem não fecha | `BronzeWriteError` / verificação BR-RUN-05 | FAILED do CSV, segue; a versão volta como pendente |
 | Data fora do calendário de dias úteis | `CalendarCoverageError` | aborta, saída ≠ 0; estender `coverage` em `configs/calendars/` |
 | Registro inválido | código BR-VAL | quarentena da linha, segue |
+| Outra execução da mesma etapa em andamento | `AnotherRunInProgressError` | sai com 4 antes de qualquer efeito, WARNING no log |
+| Operação que exige a trava chamada sem ela | `StepLockNotHeldError` | bug: derruba a execução (3) |
 | Exceção inesperada | qualquer outra | derruba a execução (é bug), log com stack trace |
 
 Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
@@ -304,6 +308,7 @@ Gates: lint, formatação, testes padrão, bandit, pip-audit, gitleaks — todos
 |---|---|---|
 | BR-SRC-01..06 | `extract.http_downloader`, `extract.landing_zone`, `extract.source_extractor`, `extract.sources` | `tests/unit/extract/*`, `tests/integration/test_source_extractor.py` |
 | BR-RUN-01..02 | `common.logging`, `extract.source_extractor` | `test_logging.py`, `test_source_extractor.py` |
+| BR-RUN-04 | `ops.step_lock`, `extract.landing_zone`, CLIs de extract e bronze | `tests/unit/ops/test_step_lock.py`, `tests/integration/test_step_lock_processes.py` (dois processos), `test_cli.py`, `test_bronze_cli_control.py`, `test_landing_zone.py` |
 | BR-RUN-03..05 | `bronze.ingestor`, `bronze.delta_writer`, `ops.bronze_ingestion_registry` | `tests/unit/bronze/test_ingestor.py`, `tests/unit/ops/test_bronze_ingestion_registry.py`, `tests/spark/bronze/test_bronze_delta.py`, `tests/spark/bronze/test_bronze_cli.py` |
 | BR-NUM-01..02 (CDI) | `contracts.cdi` | `test_cdi.py`, `test_cdi_profiler.py` |
 | BR-LAY-01..05 | `contracts.fund_daily_layouts`, `contracts.registry_layouts`, `bronze.staging`, `bronze.delta_writer` | `test_fund_daily_layouts.py`, `test_fund_daily_profiler.py`, `test_registry_layouts.py`, `test_registry_profiler.py`, `test_errors.py`; Bronze: `tests/unit/bronze/test_staging.py` (01, 04, 05), `tests/unit/bronze/test_ingestor.py` (01), `tests/spark/bronze/test_bronze_delta.py` (04) |
@@ -325,4 +330,4 @@ Gates: lint, formatação, testes padrão, bandit, pip-audit, gitleaks — todos
 | CVM remover/republicar arquivos | landing imutável + flag de chave ausente (BR-CDC-04) |
 | Cadastro só existe como fotografia atual | snapshots próprios diários (BR-SCD-01) |
 | CSV da Bronze com contagem que não fecha fica preso (o `txnAppId` ignora a regravação) | hoje: reconstrução em diretório novo; proposta: `txnVersion` derivado de um contador de reparos registrado em `bronze_ingestions` |
-| SQLite com múltiplos escritores | uma execução por DAG; migração para PostgreSQL documentada (ADR-0003) |
+| SQLite com múltiplos escritores | uma execução por etapa garantida por `StepLock` (ADR-0005); migração para PostgreSQL documentada (ADR-0003) |

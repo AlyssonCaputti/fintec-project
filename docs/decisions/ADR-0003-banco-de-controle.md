@@ -16,6 +16,6 @@ O pipeline precisa registrar cada verificação de arquivo de origem (`source_fi
 SQLite em `data/ops/control.sqlite3`. A tabela `source_files` é append-only: cada linha é um fato ("nesta execução, este arquivo estava assim"); estado nunca é atualizado no lugar. A versão vigente de um arquivo é a última linha com conteúdo conhecido.
 
 ## Consequências
-- Concorrência de escrita limitada — compatível com uma execução por DAG por vez (BR-RUN-04).
+- Concorrência de escrita limitada — compatível com uma execução por etapa por vez (BR-RUN-04), garantida pela trava do ADR-0005.
 - No Azure (Fase 7) o banco de controle continua local ao orquestrador; se houver mais de um orquestrador, migrar para PostgreSQL gerenciado com o mesmo esquema.
 - Métricas operacionais ficam consultáveis pelo dbt sem cópia de dados.

@@ -10,6 +10,7 @@ from finflow.bronze.ingestor import BronzeRunSummary
 from finflow.common.cli import ExitCode
 from finflow.common.config import Settings
 from finflow.ops.bronze_ingestion_registry import BronzeIngestionRegistry
+from finflow.ops.step_lock import StepLock
 from tests.bronze_fixtures import V2_FIXTURE, build_zip, fixture_bytes, publish_archive
 from tests.cli_support import json_log_entries, use_isolated_data_directory
 
@@ -97,3 +98,16 @@ def test_unexpected_error_exits_with_three_and_logs_the_stack_trace(
         entry for entry in json_log_entries(capsys.readouterr().err) if "exception" in entry
     ]
     assert "bug simulado" in error_entries[0]["exception"]
+
+
+def test_second_bronze_exits_with_four_without_reading_pending_versions_br_run_04(
+    data_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish_pending_version(data_directory)
+    spark_calls = replace_spark_ingestion(monkeypatch, failed_units=0)
+
+    with StepLock(data_directory / "ops" / "locks", "bronze"):
+        exit_code = bronze_cli.main(["--env", "development"])
+
+    assert exit_code == ExitCode.ANOTHER_RUN_IN_PROGRESS
+    assert spark_calls == []

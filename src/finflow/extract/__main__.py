@@ -16,6 +16,7 @@ from finflow.extract.landing_zone import LandingZone
 from finflow.extract.source_extractor import SourceExtractor
 from finflow.extract.sources import ExtractionMode, plan_extraction
 from finflow.ops.source_file_registry import SourceFileRegistry
+from finflow.ops.step_lock import StepLock
 
 STEP_NAME = "extract"
 
@@ -74,8 +75,10 @@ def run_extraction(parsed_arguments: argparse.Namespace, run_id: str) -> RunStat
         headers={"User-Agent": settings.http.user_agent},
         follow_redirects=True,
     )
-    with http_client:
-        summary = build_extractor(settings, http_client).extract(run_id, planned_files)
+    # A trava vem antes de qualquer requisição: uma segunda extração sai sem tocar na rede.
+    with StepLock(settings.lock_directory, STEP_NAME) as extraction_lock, http_client:
+        extractor = build_extractor(settings, http_client)
+        summary = extractor.extract(run_id, planned_files, extraction_lock)
     return summary.run_status
 
 

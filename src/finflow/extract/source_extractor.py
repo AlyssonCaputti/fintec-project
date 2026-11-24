@@ -23,6 +23,7 @@ from finflow.ops.source_file_registry import (
     SourceFileRegistry,
     StoredFileVersion,
 )
+from finflow.ops.step_lock import StepLock
 
 
 @dataclass
@@ -58,9 +59,11 @@ class SourceExtractor:
         self._clock = clock
         self._pause_between_requests = pause_between_requests
 
-    def extract(self, run_id: str, source_files: Iterable[SourceFile]) -> ExtractionSummary:
+    def extract(
+        self, run_id: str, source_files: Iterable[SourceFile], extraction_lock: StepLock
+    ) -> ExtractionSummary:
         logger = get_run_logger(__name__, run_id)
-        discarded_files = self._landing_zone.discard_abandoned_downloads()
+        discarded_files = self._landing_zone.discard_abandoned_downloads(extraction_lock)
         if discarded_files:
             logger.warning("downloads abandonados descartados", fields={"files": discarded_files})
 

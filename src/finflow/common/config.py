@@ -51,6 +51,10 @@ class Settings:
         return self.data_directory / "ops" / "control.sqlite3"
 
     @property
+    def lock_directory(self) -> Path:
+        return self.data_directory / "ops" / "locks"
+
+    @property
     def lakehouse_directory(self) -> Path:
         return self.data_directory / "lakehouse"
 

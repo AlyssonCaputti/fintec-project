@@ -30,7 +30,7 @@ Cada regra tem ID estável. O código que a implementa cita o ID; cada ID tem ao
 | BR-RUN-01 | Toda execução tem `run_id` (UUID) propagado a linhas, logs e métricas. |
 | BR-RUN-02 | Um arquivo com falha não interrompe os demais; o status do run é `PARTIAL` e o erro fica registrado. |
 | BR-RUN-03 | Status `INGESTED` só após commit da escrita Bronze. Falha no meio → reexecução segura (Delta é transacional; o registro não avança). |
-| BR-RUN-04 | Uma execução por DAG por vez; escritas concorrentes contam com o controle otimista do Delta e retry. |
+| BR-RUN-04 | Uma execução por etapa (extract, bronze, silver...) por vez, garantida por trava do sistema operacional (ADR-0005), não só pelo orquestrador. A segunda execução sai com o código 4 sem efeito nenhum; escritas concorrentes no Delta continuam contando com o controle otimista e retry. |
 | BR-RUN-05 | Contagens fecham: `linhas_csv = linhas_bronze` por versão; `linhas_bronze = vigentes + substituídas + quarentena` por competência. |
 
 ## BR-LAY — Layout e contrato

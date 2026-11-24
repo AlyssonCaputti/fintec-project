@@ -14,7 +14,7 @@ make test-spark                                     # testes Spark (WSL)
 ```
 No Windows os alvos chamam o WSL (`wsl -d Ubuntu --cd <repo> -- bash scripts/spark/run.sh ...`). Para ler e gravar dados fora do repositório (mais rápido que `/mnt/c`), use `FINFLOW_DATA_DIR`, por exemplo `FINFLOW_DATA_DIR=$HOME/finflow-data bash scripts/spark/run.sh -m finflow.bronze` dentro do WSL.
 
-Códigos de saída: `0` sucesso · `1` parcial (alguma versão ou CSV falhou e ficou registrado) · `2` argumentos inválidos · `3` erro inesperado (bug; stack trace no log JSON).
+Códigos de saída: `0` sucesso · `1` parcial (alguma versão ou CSV falhou e ficou registrado) · `2` argumentos inválidos · `3` erro inesperado (bug; stack trace no log JSON) · `4` outra Bronze em andamento (nada foi feito; esperar ela terminar — a trava é `data/ops/locks/bronze.lock` e se solta sozinha se o processo morrer, então não há arquivo para apagar).
 
 ## O que acontece
 1. Lista as versões pendentes: `DOWNLOADED` em `source_files` sem CSV encerrado em `bronze_ingestions`, ou com CSV `FAILED` ainda não reingerido. Sem pendências, sai sem subir a JVM.

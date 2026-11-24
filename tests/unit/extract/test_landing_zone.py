@@ -1,8 +1,12 @@
 from pathlib import Path
 
+import pytest
+
+from finflow.common.errors import StepLockNotHeldError
 from finflow.extract.competence import YearMonth
 from finflow.extract.landing_zone import LandingZone
 from finflow.extract.sources import fund_daily_report_file
+from finflow.ops.step_lock import StepLock
 from tests.fakes import sha256_of
 
 SOURCE_FILE = fund_daily_report_file(YearMonth(2026, 10))
@@ -55,7 +59,21 @@ def test_abandoned_partial_downloads_are_discarded(tmp_path: Path) -> None:
     landing_zone.new_temporary_path().write_bytes(b"parcial")
     landing_zone.new_temporary_path().write_bytes(b"parcial")
 
-    discarded_files = landing_zone.discard_abandoned_downloads()
+    with StepLock(tmp_path / "locks", "extract") as extraction_lock:
+        discarded_files = landing_zone.discard_abandoned_downloads(extraction_lock)
 
     assert discarded_files == 2
     assert not any((tmp_path / ".incoming").iterdir())
+
+
+def test_partial_downloads_are_kept_without_the_extraction_lock_br_run_04(
+    tmp_path: Path,
+) -> None:
+    landing_zone = LandingZone(tmp_path)
+    download_in_progress = landing_zone.new_temporary_path()
+    download_in_progress.write_bytes(b"parcial")
+
+    with pytest.raises(StepLockNotHeldError):
+        landing_zone.discard_abandoned_downloads(StepLock(tmp_path / "locks", "extract"))
+
+    assert download_in_progress.exists()

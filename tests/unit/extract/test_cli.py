@@ -10,6 +10,7 @@ from finflow.extract.competence import YearMonth
 from finflow.extract.source_extractor import ExtractionSummary
 from finflow.extract.sources import ExtractionMode
 from finflow.ops.source_file_registry import FileCheckStatus
+from finflow.ops.step_lock import StepLock
 from tests.cli_support import json_log_entries, use_isolated_data_directory
 
 
@@ -53,7 +54,10 @@ class FakeExtractor:
         self.checks_by_status = checks_by_status or Counter()
         self.received_run_ids: list[str] = []
 
-    def extract(self, run_id: str, source_files: object) -> ExtractionSummary:
+    def extract(
+        self, run_id: str, source_files: object, extraction_lock: StepLock
+    ) -> ExtractionSummary:
+        assert extraction_lock.is_held
         self.received_run_ids.append(run_id)
         return ExtractionSummary(run_id=run_id, checks_by_status=self.checks_by_status)
 
@@ -109,3 +113,16 @@ def test_invalid_arguments_exit_with_two(cli_environment: Path) -> None:
         extract_cli.main(["--mode", "hourly"])
 
     assert exit_info.value.code == ExitCode.INVALID_ARGUMENTS
+
+
+def test_second_extraction_exits_with_four_without_extracting_br_run_04(
+    cli_environment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extractor = FakeExtractor()
+    use_fake_extractor(monkeypatch, extractor)
+
+    with StepLock(cli_environment / "ops" / "locks", "extract"):
+        exit_code = extract_cli.main(["--mode", "daily"])
+
+    assert exit_code == ExitCode.ANOTHER_RUN_IN_PROGRESS
+    assert extractor.received_run_ids == []

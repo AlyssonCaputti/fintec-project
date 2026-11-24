@@ -111,3 +111,20 @@ class CalendarCoverageError(FinFlowError):
         self.requested_date = requested_date
         self.first_covered_year = first_covered_year
         self.last_covered_year = last_covered_year
+
+
+class AnotherRunInProgressError(FinFlowError):
+    """Outra execução da mesma etapa segura a trava; esta sai sem fazer nada (BR-RUN-04)."""
+
+    def __init__(self, step_name: str) -> None:
+        super().__init__(f"outra execução de {step_name} está em andamento; nada foi feito")
+        self.step_name = step_name
+
+
+class StepLockNotHeldError(RuntimeError):
+    """Bug: operação que só é segura com a trava da etapa foi chamada sem ela (BR-RUN-04)."""
+
+    def __init__(self, step_name: str, operation: str) -> None:
+        super().__init__(f"{operation} exige a trava de {step_name}, que não está com o processo")
+        self.step_name = step_name
+        self.operation = operation

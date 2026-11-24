@@ -11,6 +11,7 @@ from finflow.common.clock import SystemClock
 from finflow.common.config import Settings, load_settings
 from finflow.common.logging import get_run_logger
 from finflow.ops.bronze_ingestion_registry import BronzeIngestionRegistry
+from finflow.ops.step_lock import StepLock
 
 STEP_NAME = "bronze"
 BRONZE_STAGING_DIRECTORY_NAME = "bronze"
@@ -52,11 +53,14 @@ def run_bronze(parsed_arguments: argparse.Namespace, run_id: str) -> RunStatus:
     settings = load_settings(parsed_arguments.env)
     sources = (parsed_arguments.source,) if parsed_arguments.source else FUND_DAILY_REPORT_SOURCES
     registry = BronzeIngestionRegistry(settings.control_database_path)
-    if not registry.pending_versions(sources):
-        # Sem nada pendente não vale pagar os ~20 s de subida da JVM.
-        get_run_logger(__name__, run_id).info("nenhuma versão pendente para a bronze")
-        return RunStatus.SUCCEEDED
-    summary = ingest_with_spark(settings, registry, sources, run_id)
+    # Pendências só são lidas com a trava: duas Bronzes na mesma versão terminariam em
+    # IntegrityError no índice único, que é bug (saída 3), e não concorrência.
+    with StepLock(settings.lock_directory, STEP_NAME):
+        if not registry.pending_versions(sources):
+            # Sem nada pendente não vale pagar os ~20 s de subida da JVM.
+            get_run_logger(__name__, run_id).info("nenhuma versão pendente para a bronze")
+            return RunStatus.SUCCEEDED
+        summary = ingest_with_spark(settings, registry, sources, run_id)
     return RunStatus.PARTIAL if summary.has_failures else RunStatus.SUCCEEDED
 
 
