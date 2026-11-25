@@ -305,6 +305,8 @@ Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
 
 Gates: lint, formatação, testes padrão, bandit, pip-audit, gitleaks — todos obrigatórios no pre-commit e na CI.
 
+Cobertura: a suíte padrão roda com `--cov=finflow` (`make test` e job `quality` da CI) e falha abaixo de **90%** (`fail_under` em `[tool.coverage.report]` do `pyproject.toml`, um lugar só para os dois). Em 2026-11-29 a medição era 93%, contando como 0% os módulos que só rodam com Spark (`bronze.delta_writer`, `spark/*`); somar a cobertura do job Spark fica para quando a CI rodar de verdade.
+
 ## 12. Desempenho e capacidade
 
 - Volume: ~540 mil linhas/mês (55 MB descompactado); ~6,5 milhões/ano.

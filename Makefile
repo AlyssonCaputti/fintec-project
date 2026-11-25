@@ -42,7 +42,7 @@ format:
 	$(PYTHON) -m ruff format src tests
 
 test:
-	$(PYTHON) -m pytest -m "not network and not spark"
+	$(PYTHON) -m pytest -m "not network and not spark" --cov=finflow
 
 security:
 	$(PYTHON) -m bandit -q -c pyproject.toml -r src
