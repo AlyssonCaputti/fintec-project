@@ -80,6 +80,17 @@ SCHEMA_STATEMENTS = (
     CREATE INDEX IF NOT EXISTS idx_source_files_lookup
         ON source_files (source, competence, status, check_id)
     """,
+    # Append-only de verdade, como bronze_ingestions e pipeline_runs (ADR-0003).
+    """
+    CREATE TRIGGER IF NOT EXISTS source_files_no_update
+    BEFORE UPDATE ON source_files
+    BEGIN SELECT RAISE(ABORT, 'source_files é append-only'); END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS source_files_no_delete
+    BEFORE DELETE ON source_files
+    BEGIN SELECT RAISE(ABORT, 'source_files é append-only'); END
+    """,
     # "Os dados de ontem chegaram?" numa consulta. Verificação bem-sucedida = a fonte
     # respondeu e o conteúdo está na landing (novo ou igual ao anterior). O Last-Modified é o
     # da competência mais recente, porque é ela que a fonte republica todo dia.
@@ -123,19 +134,19 @@ INSERT_CHECK = """
 
 # Verificações sem mudança também entram: elas trazem o ETag mais recente do servidor,
 # e sem isso a requisição condicional seguinte usaria um ETag velho e baixaria tudo de novo.
-SELECT_FRESHNESS = """
-    SELECT source, latest_competence, last_source_modified, last_successful_check_at,
-           hours_since_successful_check, last_download_at
-      FROM source_freshness
-     ORDER BY source
-"""
-
 SELECT_LATEST_VERSION = """
     SELECT sha256, etag, last_modified, landing_path
       FROM source_files
      WHERE source = ? AND competence = ? AND status IN ('DOWNLOADED', 'SKIPPED_UNCHANGED')
      ORDER BY check_id DESC
      LIMIT 1
+"""
+
+SELECT_FRESHNESS = """
+    SELECT source, latest_competence, last_source_modified, last_successful_check_at,
+           hours_since_successful_check, last_download_at
+      FROM source_freshness
+     ORDER BY source
 """
 
 

@@ -109,3 +109,19 @@ def test_downloaded_check_without_checksum_is_rejected_by_schema(
 
     with pytest.raises(sqlite3.IntegrityError):
         registry.record(incomplete_check)
+
+
+@pytest.mark.parametrize(
+    "tampering_statement",
+    ["UPDATE source_files SET status = 'FAILED'", "DELETE FROM source_files"],
+)
+def test_source_files_are_append_only(
+    registry: SourceFileRegistry, tmp_path: Path, tampering_statement: str
+) -> None:
+    registry.record(downloaded_check("aaa"))
+
+    database_path = tmp_path / "ops" / "control.sqlite3"
+    with sqlite3.connect(database_path) as connection, pytest.raises(sqlite3.IntegrityError):
+        connection.execute(tampering_statement)
+
+    assert registry.count_checks() == 1

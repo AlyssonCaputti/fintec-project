@@ -127,6 +127,8 @@ data/
 
 ### 5.2 Banco de controle (SQLite, append-only)
 
+As três tabelas (`source_files`, `bronze_ingestions`, `pipeline_runs`) têm triggers que recusam UPDATE e DELETE: append-only é garantia do banco, não convenção do código.
+
 | Tabela | Grão | Colunas principais | Chave de idempotência |
 |---|---|---|---|
 | `source_files` *(existe)* | uma verificação de arquivo | run_id, source, competence, url, status, sha256, etag, last_modified, size_bytes, landing_path, error_message, checked_at | sha256 do conteúdo |
