@@ -12,7 +12,7 @@
 - Desenvolvimento no Windows e no WSL; CI no Ubuntu. Sem dependência nova.
 
 ## Alternativas
-1. **Arquivo com `O_CREAT | O_EXCL` + detecção de trava velha por pid e idade.** Simples de ler, mas a trava sobrevive à queda do processo e a detecção é frágil: pid é reaproveitado, e no Windows não há `os.kill(pid, 0)` (o sinal 0 vira `TerminateProcess`); checar se o pid vive exige `ctypes` ou `psutil`. Por idade, preciso escolher um prazo maior que a execução mais longa, e uma Bronze lenta perderia a trava no meio.
+1. **Arquivo com `O_CREAT | O_EXCL` + detecção de trava velha por pid e idade.** Simples de ler, mas a trava sobrevive à queda do processo e a detecção é frágil: pid é reaproveitado, e no Windows `os.kill(pid, 0)` não é uma sonda: 0 é o valor de `signal.CTRL_C_EVENT`, então a chamada manda Ctrl+C para o grupo de processos do console em vez de só perguntar se o pid existe; checar se o pid vive exige `ctypes` ou `psutil`. Por idade, preciso escolher um prazo maior que a execução mais longa, e uma Bronze lenta perderia a trava no meio.
 2. **Lease no SQLite com `BEGIN IMMEDIATE` e expiração.** Reaproveita o banco de controle, mas o prazo volta a ser o problema: para uma Bronze de 12 minutos, ou o lease é longo (uma queda bloqueia a etapa por esse tempo), ou preciso de uma thread renovando o lease enquanto a JVM trabalha. Além disso, é a única tabela que precisaria de UPDATE/DELETE num banco que hoje é append-only por trigger.
 3. **Lock do sistema operacional sobre um arquivo** (`fcntl.flock` no Linux, `msvcrt.locking` no Windows), sem espera (`LOCK_NB`/`LK_NBLCK`). Quem segura é o processo: se ele morre, o sistema solta a trava. Não existe trava velha, prazo nem renovação.
 
