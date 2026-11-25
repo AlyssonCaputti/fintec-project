@@ -1,14 +1,32 @@
 """Landing imutável: cada versão de arquivo é gravada uma única vez, nomeada pelo SHA-256."""
 
+import os
 import uuid
 from pathlib import Path
 
 from finflow.common.errors import StepLockNotHeldError
 from finflow.common.hashing import sha256_of_file
-from finflow.extract.sources import SourceFile
+from finflow.extract.sources import SourceFile, SourceName
 from finflow.ops.step_lock import StepLock
 
 INCOMING_DIRECTORY_NAME = ".incoming"
+# O cadastro traz CPF e nome de pessoa física: só o dono do processo lê (ADR-0006).
+PERSONAL_DATA_SOURCES = frozenset(
+    {
+        SourceName.FUND_REGISTRY,
+        SourceName.LEGACY_FUND_REGISTRY,
+        SourceName.LEGACY_FUND_REGISTRY_HISTORY,
+    }
+)
+RESTRICTED_DIRECTORY_MODE = 0o700
+POSIX_OPERATING_SYSTEM = "posix"
+
+
+def should_restrict_directory(source: SourceName, operating_system_name: str = os.name) -> bool:
+    """ADR-0006: diretório de fonte com dado pessoal fica 0o700 onde o chmod vale."""
+    # No Windows o chmod só liga e desliga o somente leitura; quem restringe é a ACL do
+    # perfil do usuário, onde data/ fica.
+    return source in PERSONAL_DATA_SOURCES and operating_system_name == POSIX_OPERATING_SYSTEM
 
 
 class LandingZone:
@@ -44,6 +62,16 @@ class LandingZone:
             return relative_path
         # Se existe mas o hash não bate, o arquivo ficou corrompido (queda no meio de uma
         # gravação anterior) e a cópia nova, já conferida, toma o lugar dele.
-        final_path.parent.mkdir(parents=True, exist_ok=True)
+        self._create_destination_directory(source_file, final_path.parent)
         temporary_path.replace(final_path)
         return relative_path
+
+    def _create_destination_directory(self, source_file: SourceFile, directory: Path) -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        if not should_restrict_directory(source_file.source):
+            return
+        # chmod a cada promoção, e não só na criação: corrige diretórios de antes da ADR-0006
+        # e não depende do umask de quem rodou.
+        source_directory = self._root_directory / source_file.source.value
+        for restricted_directory in (source_directory, directory):
+            restricted_directory.chmod(RESTRICTED_DIRECTORY_MODE)

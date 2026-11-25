@@ -1,6 +1,6 @@
 # ADR-0006 — Retenção dos snapshots do cadastro na landing (LGPD)
 
-- Status: Aceita (expurgo implementado na Fase 3b; permissões valem já)
+- Status: Aceita — restrição de acesso implementada; expurgo pendente (Fase 3b); RBAC na nuvem pendente (Fase 7)
 - Data: 2026-11-29
 
 ## Contexto
@@ -23,7 +23,10 @@ Opção 3:
 - **Bronze do cadastro** (Fase 3b) guarda as mesmas colunas e segue o mesmo prazo: as partições `_snapshot_date` vencidas são apagadas e o `VACUUM` remove os arquivos (retenção do log do Delta igual ou menor que o prazo).
 - **Expurgo explícito, nunca silencioso:** cada arquivo ou partição apagado vira um fato no banco de controle (sha256, fonte, data do snapshot, motivo `LGPD_RETENTION`, `run_id`) e uma linha de log. O expurgo roda sob a trava da etapa (ADR-0005).
 - **Exceção registrada ao princípio 1 do SDD:** para o cadastro, além de 90 dias, o histórico vem do SCD2 da Silver e não é reconstruível do bruto. Uma troca da `FINFLOW_PII_KEY` exige reprocessar dentro da janela ou derivar os HMACs novos a partir do mapeamento antigo, nunca reabrir CPF em claro.
-- **Acesso restrito, a partir de agora:** no WSL/Linux, `umask 077` nos scripts do pipeline e `chmod 700` em `data/landing/fund_registry`, `data/landing/legacy_fund_registry` e `data/landing/legacy_fund_registry_history`; no Windows, `data/` fica sob o perfil do usuário, sem compartilhamento. Na Fase 7, o cadastro bruto vai para um caminho do container com RBAC separado do resto do lakehouse.
+- **Acesso restrito:**
+  - *Implementado:* no POSIX (WSL/Linux/CI), `LandingZone` deixa `data/landing/fund_registry`, `data/landing/legacy_fund_registry` e `data/landing/legacy_fund_registry_history` (e o subdiretório da competência) com modo `0o700` a cada promoção — também corrige diretórios criados antes desta ADR, sem depender do umask. `scripts/spark/run.sh` roda com `umask 077`, então staging, Bronze e banco de controle gravados pelo Spark nascem legíveis só pelo dono. Testes: `tests/unit/extract/test_landing_zone.py` (decisão, chamada do chmod e o modo real no POSIX, que roda na CI e conferi no WSL).
+  - *Windows:* o chmod só liga e desliga o somente leitura; não há o que aplicar. `data/` fica sob o perfil do usuário, cuja ACL já restringe o acesso.
+  - *Pendente:* `make extract` no Linux não ajusta o umask; os arquivos do cadastro herdam o padrão, mas ficam dentro de diretório `0o700`. Na Fase 7, o cadastro bruto vai para um caminho do container com RBAC separado do resto do lakehouse.
 - Logs e relatórios continuam sem linha bruta do cadastro (BR-LGPD-03).
 
 ## Consequências
