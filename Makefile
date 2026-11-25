@@ -8,6 +8,7 @@ endif
 
 PYTHON := $(VENV_BIN)/python
 LOCK_FILE := requirements/dev.lock
+SPARK_LOCK_FILE := requirements/spark.lock
 
 # Spark roda só no WSL/Linux (ADR-0001); no Windows os alvos abaixo delegam para o WSL.
 WSL_DISTRIBUTION ?= Ubuntu
@@ -23,13 +24,14 @@ SPARK_RUN := $(SPARK_SHELL) scripts/spark/run.sh
 
 setup:
 	$(BOOTSTRAP_PYTHON) -m venv .venv
-	$(PYTHON) -m pip install --upgrade pip
-	$(PYTHON) -m pip install -r $(LOCK_FILE)
+	$(PYTHON) -m pip install --require-hashes -r $(LOCK_FILE)
 	$(PYTHON) -m pip install -e . --no-deps
 	$(PYTHON) -m pre_commit install
 
+# --allow-unsafe trava pip e setuptools também: com --require-hashes, nada entra sem hash.
 lock:
-	$(PYTHON) -m piptools compile --extra dev --strip-extras --output-file $(LOCK_FILE) pyproject.toml
+	$(PYTHON) -m piptools compile --extra dev --strip-extras --generate-hashes --allow-unsafe \
+		--output-file $(LOCK_FILE) pyproject.toml
 
 lint:
 	$(PYTHON) -m ruff check src tests
@@ -44,7 +46,8 @@ test:
 
 security:
 	$(PYTHON) -m bandit -q -c pyproject.toml -r src
-	$(PYTHON) -m pip_audit -r $(LOCK_FILE)
+	$(PYTHON) -m pip_audit --require-hashes --disable-pip -r $(LOCK_FILE)
+	$(PYTHON) -m pip_audit --require-hashes --disable-pip -r $(SPARK_LOCK_FILE)
 
 extract:
 	$(PYTHON) -m finflow.extract $(ARGS)
