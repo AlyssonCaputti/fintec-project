@@ -290,6 +290,7 @@ Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
 - Actions do GitHub fixadas por SHA de commit, com a tag no comentário (`actions/checkout@<sha> # v4.4.0`); atualizar é trocar SHA e tag juntos.
 - Ainda em aberto: os jars do Delta são resolvidos no Maven em tempo de execução sem checksum fixado (precisa do Spark para validar; fica para depois da Fase 3a).
 - LGPD: CPF de gestor PF vira HMAC-SHA256 com `FINFLOW_PII_KEY` na Silver; nome de PF e diretor não saem da Bronze; Bronze de cadastro tem acesso restrito.
+- Retenção do cadastro bruto (ADR-0006): snapshot na landing e partição na Bronze do cadastro ficam 90 dias depois de consumidos pela Silver; o expurgo é registrado no banco de controle e roda sob a trava. Além do prazo, o histórico é o SCD2 pseudonimizado da Silver (exceção registrada ao princípio 1). Diretórios do cadastro na landing com `chmod 700` no WSL/Linux.
 - Extração com User-Agent genérico, rate limit e respeito a ETag/`Retry-After`.
 
 ## 11. Estratégia de testes
