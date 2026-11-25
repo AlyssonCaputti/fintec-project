@@ -17,7 +17,7 @@
 3. WSL2 Ubuntu com Python 3.12 + Java 17 em venv; Docker para empacotamento e CI.
 
 ## Decisão
-Opção 3. O ambiente local é o mesmo sistema da CI. Um `Dockerfile` mantém a reprodutibilidade para terceiros.
+Opção 3. O ambiente local é o mesmo sistema da CI. Um `Dockerfile` mantém a reprodutibilidade para terceiros (adiado para a Fase 8; ver a revisão de 2026-11-29 no fim).
 - Spark local: `local[2]`, `spark.driver.memory=1g`, `spark.sql.shuffle.partitions=8`.
 - Airflow em modo standalone no WSL.
 - `.wslconfig`: `memory=3GB`, `swap=4GB`. Repositório e dados em `~/finflow` dentro do WSL (I/O em `/mnt/c` é lento).
@@ -46,3 +46,11 @@ Configuração adotada (`configs/development.yaml`, seção `spark`):
 - `spark.sql.session.timeZone=UTC`; driver e bind em `127.0.0.1`.
 
 Os números da carga real da Bronze estão em `docs/reports/phase-2-bronze.md`.
+
+## Revisão de 2026-11-29 — Dockerfile adiado para a Fase 8
+
+A decisão acima cita um `Dockerfile` para a reprodutibilidade de terceiros, e a alternativa 3 fala em Docker para empacotamento e CI. Nenhum dos dois existe hoje (apontado na auditoria de 2026-11-29): a CI roda direto no runner Ubuntu do GitHub, sem contêiner.
+
+- O `Dockerfile` passa para a Fase 8 (benchmark e entrega), junto com o `make demo`. Antes disso não há o que empacotar além de extração e Bronze, e a máquina não tem memória para Docker Desktop ao lado do WSL com Spark.
+- Até lá, a reprodutibilidade vem de: `requirements/dev.lock` e `requirements/spark.lock` com hash, instalados com `--require-hashes`; `make setup` (Windows/Linux) e `make setup-spark` (WSL, Temurin conferido pelo checksum do publicador); CI com as mesmas versões e actions fixadas por SHA.
+- Nenhum documento deve citar o Dockerfile como existente antes da Fase 8.

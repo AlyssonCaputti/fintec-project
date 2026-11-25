@@ -4,15 +4,28 @@ Lakehouse de dados públicos de fundos de investimento brasileiros (CVM) e do CD
 
 A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de cerca de 26 mil fundos e classes. Os arquivos são republicados com correções retroativas, já tiveram três layouts diferentes (um deles mudando dentro do mesmo ZIP), usam formatos de CNPJ diferentes entre fontes e trazem dados pessoais no cadastro. O FinFlow ingere esse histórico de forma incremental e idempotente, registra cada correção, reconcilia patrimônio, cota e fluxos e entrega métricas de mercado.
 
-> Em construção. Fase atual: Bronze (Spark + Delta).
+> Em construção. Fases 1 (fundação e extração) e 2 (Bronze) concluídas; Fase 3 (Silver e qualidade) em andamento.
+> Estado avaliado na [auditoria de 2026-11-29](docs/reports/audit-2026-11-29.md).
+
+## Estado atual
+
+| Fase | Status | Evidência |
+|---|---|---|
+| 1 Fundação e extração | concluída com ressalvas | [relatório](docs/reports/phase-1-foundation.md) |
+| 2 Bronze (Spark + Delta) | concluída — 6.594.413 linhas reais, 16 de 16 CSVs com contagem fechando | [relatório](docs/reports/phase-2-bronze.md) |
+| 3 Silver e qualidade | em andamento | — |
+| 4 a 8 | não iniciadas | [SPEC §12](docs/SPEC.md) |
 
 ## O que já funciona
 
 - **Extração incremental** da CVM e do BCB com requisição condicional (ETag → 304), verificação por SHA-256, retry com backoff exponencial e `Retry-After`, e detecção de download truncado.
 - **Landing imutável**: cada versão de arquivo é gravada uma única vez, nomeada pelo hash, com `fsync` e rename atômico.
-- **Registro append-only** de cada verificação de arquivo (`ops.source_files`) — base para auditar o que a fonte publicou e quando.
 - **Bronze em Delta Lake**: cada CSV de cada versão de arquivo vira um commit idempotente, com todas as colunas como texto, linha original, número da linha e metadados de origem; layout detectado por CSV e cabeçalho desconhecido em quarentena ([runbook](docs/runbooks/bronze.md)).
-- **Profiling dos dados reais**, que guiou os contratos: [perfil do informe diário](docs/profiling/fund_daily_report.md).
+- **Uma execução por etapa**: trava do sistema operacional por etapa; uma segunda extração ou Bronze simultânea sai com o código 4 sem tocar em nada ([ADR-0005](docs/decisions/ADR-0005-trava-de-execucao-unica.md)).
+- **Plano de controle consultável** (SQLite, append-only garantido por trigger): cada verificação de arquivo (`source_files`), cada CSV ingerido (`bronze_ingestions`), cada execução com início, fim e status (`pipeline_runs`) e o frescor de cada fonte (`make freshness`).
+- **Calendário de dias úteis** nacional (feriados conferidos contra a ANBIMA de 2001 a 2027 e contra as datas reais de publicação do CDI), base da reconciliação e da contagem de lacunas.
+- **Profiling dos dados reais**, que guiou os contratos: [informe diário](docs/profiling/fund_daily_report.md), [cadastro](docs/profiling/registry_report.md), [CDI](docs/profiling/cdi_report.md).
+- **Qualidade e cadeia de suprimentos**: lint, testes com piso de 90% de cobertura, bandit, pip-audit nos dois lockfiles (com hash), gitleaks e actions fixadas por SHA.
 
 ## Requisitos
 
@@ -23,20 +36,23 @@ A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de c
 ## Uso
 
 ```bash
-make setup      # cria .venv, instala dependências travadas e hooks de pre-commit
+make setup      # cria .venv, instala dependências travadas (com hash) e hooks de pre-commit
 make lint       # ruff
-make test       # testes sem acesso à rede
-make security   # bandit + pip-audit
+make test       # testes sem rede, com piso de cobertura
+make security   # bandit + pip-audit em requirements/dev.lock e requirements/spark.lock
 
 make extract ARGS="--mode daily"                                  # M e M-1, cadastro e CDI
 make extract ARGS="--mode weekly"                                 # M-2 a M-11
 make extract ARGS="--mode backfill --start 2023-11 --end 2023-12" # intervalo histórico
-make profile                                                      # perfil dos arquivos baixados
+make profile ARGS="--report fund_daily"                           # ou registry, cdi
+make freshness                                                    # frescor de cada fonte
 
 make setup-spark   # WSL: uv, Python 3.12, Temurin 17, venv do Spark e teste de fumaça do Delta
 make bronze        # versões baixadas → Bronze Delta
 make test-spark    # testes que precisam de Spark
 ```
+
+Códigos de saída de todas as CLIs: `0` sucesso · `1` parcial (alguma unidade falhou e ficou registrada) · `2` argumentos inválidos · `3` erro inesperado · `4` outra execução da mesma etapa em andamento ([SDD §6.1](docs/SDD.md)).
 
 Os dados ficam em `data/` (fora do controle de versão).
 
@@ -47,3 +63,8 @@ Os dados ficam em `data/` (fora do controle de versão).
 - [Regras de negócio](docs/business_rules.md)
 - [Dicionário de dados](docs/data_dictionary.md)
 - [Decisões de arquitetura](docs/decisions/)
+- [Relatórios de fase e auditoria](docs/reports/)
+
+## Licença
+
+[MIT](LICENSE).
