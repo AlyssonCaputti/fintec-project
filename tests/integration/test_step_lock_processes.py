@@ -132,6 +132,7 @@ def test_second_extraction_exits_with_four_and_keeps_the_download_in_progress(
 
     assert completed.returncode == ExitCode.ANOTHER_RUN_IN_PROGRESS
     assert download_in_progress.exists()
+    assert not (tmp_path / "ops" / "control.sqlite3").exists()
     (log_entry,) = json_log_entries(completed.stderr)
     assert log_entry["level"] == "WARNING"
     assert "outra execução de extract" in log_entry["message"]
@@ -146,3 +147,4 @@ def test_second_bronze_exits_with_four(lock_directory: Path, tmp_path: Path) -> 
 
     assert completed.returncode == ExitCode.ANOTHER_RUN_IN_PROGRESS
     assert "outra execu" in completed.stderr
+    assert not (tmp_path / "ops" / "control.sqlite3").exists()

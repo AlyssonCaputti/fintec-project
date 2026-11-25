@@ -5,15 +5,11 @@ from pathlib import Path
 import pytest
 
 from finflow.common.cli import RunStatus
-from finflow.common.clock import FixedClock
-from finflow.common.errors import AnotherRunInProgressError
-from finflow.ops.exclusive_run import run_exclusively
 from finflow.ops.pipeline_run_registry import (
     PipelineRunRegistry,
     PipelineRunStart,
     PipelineTrigger,
 )
-from finflow.ops.step_lock import StepLock
 
 STARTED_AT = datetime(2026, 11, 29, 9, 0, tzinfo=UTC)
 FINISHED_AT = datetime(2026, 11, 29, 9, 5, tzinfo=UTC)
@@ -97,55 +93,3 @@ def test_events_are_append_only(
 
 def test_unknown_run_has_no_summary(registry: PipelineRunRegistry) -> None:
     assert registry.run_summary("run-inexistente") is None
-
-
-def test_exclusive_run_records_start_and_final_status(
-    registry: PipelineRunRegistry, tmp_path: Path
-) -> None:
-    final_status = run_exclusively(
-        StepLock(tmp_path, "extract"),
-        registry,
-        RUN_START,
-        FixedClock(STARTED_AT),
-        lambda: RunStatus.PARTIAL,
-    )
-
-    summary = registry.run_summary("run-1")
-    assert final_status is RunStatus.PARTIAL
-    assert summary is not None
-    assert summary.status is RunStatus.PARTIAL
-
-
-def test_exclusive_run_records_failed_when_the_step_raises(
-    registry: PipelineRunRegistry, tmp_path: Path
-) -> None:
-    def fail_unexpectedly() -> RunStatus:
-        raise RuntimeError("bug simulado")
-
-    with pytest.raises(RuntimeError):
-        run_exclusively(
-            StepLock(tmp_path, "extract"),
-            registry,
-            RUN_START,
-            FixedClock(STARTED_AT),
-            fail_unexpectedly,
-        )
-
-    summary = registry.run_summary("run-1")
-    assert summary is not None
-    assert summary.status is RunStatus.FAILED
-
-
-def test_refused_run_is_not_recorded_br_run_04(
-    registry: PipelineRunRegistry, tmp_path: Path, database_path: Path
-) -> None:
-    with StepLock(tmp_path, "extract"), pytest.raises(AnotherRunInProgressError):
-        run_exclusively(
-            StepLock(tmp_path, "extract"),
-            registry,
-            RUN_START,
-            FixedClock(STARTED_AT),
-            lambda: RunStatus.SUCCEEDED,
-        )
-
-    assert stored_events(database_path) == []

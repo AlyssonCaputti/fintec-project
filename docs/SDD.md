@@ -152,7 +152,7 @@ Regras de `bronze_ingestions`:
 `pipeline_runs` registra o fechamento (status final e `finished_at`) como uma segunda linha de evento, não UPDATE: `run_started` (status `RUNNING`) e `run_finished`. Triggers recusam UPDATE e DELETE, como em `bronze_ingestions`. A view `pipeline_run_summary` deriva uma linha por execução (`run_id, pipeline, trigger, parameters, status, started_at, finished_at`); sem `run_finished`, o status é `RUNNING` — se a trava da etapa estiver livre, é uma execução que morreu no meio.
 
 Regras de `pipeline_runs`:
-- Gravado por `ops.exclusive_run.run_exclusively`, chamado pelas CLIs de extract e bronze: `run_started` só depois de pegar a trava (uma execução recusada com saída 4 não aparece); `run_finished` sai num `finally`, então exceção vira `FAILED` antes de chegar ao ponto de entrada.
+- Gravado por `ops.exclusive_run.run_exclusively`, chamado pelas CLIs de extract e bronze. O banco de controle só é aberto depois de pegar a trava: uma execução recusada com saída 4 não cria arquivo, tabela nem linha. Se a etapa levanta, o fim é gravado como `FAILED` antes de a exceção chegar ao ponto de entrada; se gravar esse fim também falhar, a falha vai para o log com stack trace e a exceção original da etapa é a que segue.
 - `trigger`: `backfill` na extração com `--mode backfill`, `manual` no resto até a Fase 6, quando o Airflow passa a informar `schedule`.
 - Profiling não grava: é diagnóstico, fora do caminho crítico.
 

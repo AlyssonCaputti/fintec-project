@@ -12,7 +12,7 @@ from finflow.common.config import Settings, load_settings
 from finflow.common.logging import get_run_logger
 from finflow.ops.bronze_ingestion_registry import BronzeIngestionRegistry
 from finflow.ops.exclusive_run import run_exclusively
-from finflow.ops.pipeline_run_registry import PipelineRunRegistry, PipelineRunStart, PipelineTrigger
+from finflow.ops.pipeline_run_registry import PipelineRunStart, PipelineTrigger
 from finflow.ops.step_lock import StepLock
 
 STEP_NAME = "bronze"
@@ -64,7 +64,7 @@ def run_bronze(parsed_arguments: argparse.Namespace, run_id: str) -> RunStatus:
     # IntegrityError no índice único, que é bug (saída 3), e não concorrência.
     return run_exclusively(
         StepLock(settings.lock_directory, STEP_NAME),
-        PipelineRunRegistry(settings.control_database_path),
+        settings.control_database_path,
         run_start,
         SystemClock(),
         lambda: ingest_pending_versions(settings, sources, run_id),

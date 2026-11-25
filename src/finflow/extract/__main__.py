@@ -16,7 +16,7 @@ from finflow.extract.landing_zone import LandingZone
 from finflow.extract.source_extractor import SourceExtractor
 from finflow.extract.sources import ExtractionMode, plan_extraction
 from finflow.ops.exclusive_run import run_exclusively
-from finflow.ops.pipeline_run_registry import PipelineRunRegistry, PipelineRunStart, PipelineTrigger
+from finflow.ops.pipeline_run_registry import PipelineRunStart, PipelineTrigger
 from finflow.ops.source_file_registry import SourceFileRegistry
 from finflow.ops.step_lock import StepLock
 
@@ -76,7 +76,7 @@ def run_extraction(parsed_arguments: argparse.Namespace, run_id: str) -> RunStat
     )
     return run_exclusively(
         extraction_lock,
-        PipelineRunRegistry(settings.control_database_path),
+        settings.control_database_path,
         run_start,
         SystemClock(),
         lambda: extract_planned_files(settings, parsed_arguments, run_id, extraction_lock),
