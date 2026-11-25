@@ -31,6 +31,13 @@ spark = [
     "delta-spark>=3.2,<3.3",
 ]
 
+# Gold (ADR-0007): roda no Windows e na CI, sem JVM; trava própria em requirements/dbt.lock.
+dbt = [
+    "dbt-core>=1.9,<2.0",
+    "dbt-duckdb>=1.9,<2.0",
+    "duckdb>=1.1,<2.0",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
@@ -71,6 +78,7 @@ addopts = "-ra --strict-markers"
 markers = [
     "network: acessa a internet de verdade (fora da suíte padrão)",
     "spark: precisa de PySpark + Java; roda no WSL com make test-spark",
+    "dbt: roda o dbt sobre o export de fixtures; precisa de requirements/dbt.lock (make test-dbt)",
 ]
 
 [tool.bandit]

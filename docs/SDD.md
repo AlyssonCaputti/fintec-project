@@ -300,8 +300,8 @@ Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
 ## 10. Segurança e privacidade
 
 - Segredos só em variável de ambiente; `.env` fora do Git; gitleaks no pre-commit e na CI.
-- Dependências travadas **com hash**: `requirements/dev.lock` (pip-compile `--generate-hashes --allow-unsafe`, que trava também pip e setuptools) e `requirements/spark.lock` (`uv pip compile --generate-hashes` pelo `make lock-spark`, só resolução, sem JVM). `make setup` e a CI instalam com `--require-hashes`.
-- `pip-audit --require-hashes --disable-pip` nos **dois** lockfiles (`make security` e CI) — sem pip, a auditoria lê as versões travadas e não baixa nem compila o PySpark; bandit no código.
+- Dependências travadas **com hash**: `requirements/dev.lock` (pip-compile `--generate-hashes --allow-unsafe`, que trava também pip e setuptools) `requirements/spark.lock` (`uv pip compile --generate-hashes` pelo `make lock-spark`, só resolução, sem JVM) e `requirements/dbt.lock` (pip-compile com os extras `dev` e `dbt`, pelo `make lock-dbt`; fora do lock do Spark, porque a Gold não usa JVM). `make setup` e a CI instalam com `--require-hashes`.
+- `pip-audit --require-hashes --disable-pip` nos **três** lockfiles (`make security` e CI) — sem pip, a auditoria lê as versões travadas e não baixa nem compila o PySpark; bandit no código.
 - Actions do GitHub fixadas por SHA de commit, com a tag no comentário (`actions/checkout@<sha> # v4.4.0`); atualizar é trocar SHA e tag juntos.
 - Ainda em aberto: os jars do Delta são resolvidos no Maven em tempo de execução sem checksum fixado (precisa do Spark para validar; fica para depois da Fase 3a).
 - LGPD: CPF de gestor PF vira HMAC-SHA256 com `FINFLOW_PII_KEY` na Silver; nome de PF e diretor não saem da Bronze; Bronze de cadastro tem acesso restrito.

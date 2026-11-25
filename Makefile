@@ -9,6 +9,7 @@ endif
 PYTHON := $(VENV_BIN)/python
 LOCK_FILE := requirements/dev.lock
 SPARK_LOCK_FILE := requirements/spark.lock
+DBT_LOCK_FILE := requirements/dbt.lock
 
 # Spark roda só no WSL/Linux (ADR-0001); no Windows os alvos abaixo delegam para o WSL.
 WSL_DISTRIBUTION ?= Ubuntu
@@ -21,6 +22,7 @@ SPARK_RUN := $(SPARK_SHELL) scripts/spark/run.sh
 
 .PHONY: setup lock lint format test security extract profile freshness clean
 .PHONY: setup-spark lock-spark test-spark bronze silver
+.PHONY: setup-dbt lock-dbt test-dbt dbt dbt-docs dbt-calendar
 
 setup:
 	$(BOOTSTRAP_PYTHON) -m venv .venv
@@ -42,12 +44,13 @@ format:
 	$(PYTHON) -m ruff format src tests
 
 test:
-	$(PYTHON) -m pytest -m "not network and not spark" --cov=finflow
+	$(PYTHON) -m pytest -m "not network and not spark and not dbt" --cov=finflow
 
 security:
 	$(PYTHON) -m bandit -q -c pyproject.toml -r src
 	$(PYTHON) -m pip_audit --require-hashes --disable-pip -r $(LOCK_FILE)
 	$(PYTHON) -m pip_audit --require-hashes --disable-pip -r $(SPARK_LOCK_FILE)
+	$(PYTHON) -m pip_audit --require-hashes --disable-pip -r $(DBT_LOCK_FILE)
 
 extract:
 	$(PYTHON) -m finflow.extract $(ARGS)
@@ -72,6 +75,17 @@ bronze:
 
 silver:
 	$(SPARK_RUN) -m finflow.silver $(ARGS)
+
+# O lock do dbt inclui as dependências de desenvolvimento: é a única instalação que roda os testes dbt.
+setup-dbt:
+	$(PYTHON) -m pip install --require-hashes -r $(DBT_LOCK_FILE)
+	$(PYTHON) -m pip install -e . --no-deps
+
+lock-dbt:
+	$(PYTHON) -m piptools compile --extra dev --extra dbt --strip-extras --generate-hashes 		--allow-unsafe --output-file $(DBT_LOCK_FILE) pyproject.toml
+
+test-dbt:
+	$(PYTHON) -m pytest -m dbt $(ARGS)
 
 clean:
 	$(PYTHON) -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('.pytest_cache', '.ruff_cache', 'build')]"
