@@ -128,3 +128,23 @@ Chave `(CNPJ_FUNDO, DT_INI_*)` repete em 15 dos 19 membros; o maior caso é `den
 | `etag`, `last_modified` | Validadores HTTP mais recentes, usados na requisição condicional seguinte |
 | `error_message` | Motivo da falha |
 | `checked_at` | Instante da verificação (UTC) |
+
+## Gold (`data/warehouse/finflow.duckdb`, dbt)
+
+Grão declarado em `meta.grain` de cada mart e conferido por teste de unicidade (`unique_combination`). Valores monetários em `DECIMAL(38,2)`, retornos e participações em `DECIMAL(38,18)`; a única coluna de ponto flutuante é `annualized_volatility` (BR-NUM-04). Descrições coluna a coluna: `make dbt-docs` e abrir `dbt/target/index.html`. Decisões: [SDD §5.5](SDD.md), [ADR-0007](decisions/ADR-0007-gold-em-dbt-sobre-parquet.md).
+
+| Mart | Grão | Conteúdo | Regras |
+|---|---|---|---|
+| `fct_fund_daily` | cnpj × subclass_id × reference_date | cota, PL, fluxos, retorno diário, status de reconciliação, versão do cadastro, nº de gestoras e rastreio (`source_file_sha256`, `source_line_number`) | BR-MET-01, BR-MET-07, BR-SCD-05 |
+| `fct_fund_monthly_performance` | cnpj × subclass_id × reference_month_start | retorno do período, CDI acumulado, % do CDI, volatilidade anualizada, drawdown máximo, captação líquida, PL e cotistas no fim do período, dias divergentes | BR-MET-02..07 |
+| `fct_manager_flows_monthly` | manager_key × reference_month_start | captação líquida e AUM da gestora | BR-MET-07, BR-MET-08 |
+| `fct_manager_market_share_monthly` | manager_key × fund_type × reference_month_start | AUM da gestora, AUM do tipo e participação | BR-MET-09 |
+| `fct_nav_reconciliation` | cnpj × subclass_id × reference_date | status, flags e valores usados na identidade do PL | BR-REC-01..08 |
+| `fct_data_corrections` | cnpj × subclass_id × reference_date × new_file_sha256 | campos corrigidos por uma versão de arquivo | BR-CDC-02 |
+| `fct_source_correction_rate_monthly` | reference_month_start | chaves publicadas, corrigidas e taxa de correção | BR-MET-10 |
+| `dim_fund` | cnpj × subclass_id × valid_from | cadastro da série com validade (SCD2); sem gestora | BR-SCD-02, BR-SCD-05 |
+| `bridge_fund_manager` | cnpj × subclass_id × manager_key × valid_from | relação 1:N série × gestora com validade | BR-SCD-05 |
+| `dim_manager` | manager_key | nome e tipo da gestora (nome nulo para PF); `NOT_INFORMED` para série sem gestora | BR-LGPD-01, BR-LGPD-02 |
+| `dim_date` | calendar_date | calendário ANBIMA 2000–2027: dia útil, nº do dia útil, último dia útil do mês, come-cotas | BR-REC-02, BR-REC-03 |
+
+Convenções: `percent_of_cdi` 1,00 = 100% do CDI e nulo com CDI acumulado ≤ 0; `market_share` 1,00 = 100% do tipo; `net_flow` = captação − resgate; AUM é o PL no último dia com informe do mês, sem a linha de total de classe e com a série dividida em partes iguais quando tem mais de uma gestora.

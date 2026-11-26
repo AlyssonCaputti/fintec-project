@@ -26,7 +26,8 @@ A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de c
 - **Plano de controle consultável** (SQLite, append-only garantido por trigger): cada verificação de arquivo (`source_files`), cada CSV ingerido (`bronze_ingestions`), cada execução com início, fim e status (`pipeline_runs`) e o frescor de cada fonte (`make freshness`).
 - **Calendário de dias úteis** nacional (feriados conferidos contra a ANBIMA de 2001 a 2027 e contra as datas reais de publicação do CDI), base da reconciliação e da contagem de lacunas.
 - **Profiling dos dados reais**, que guiou os contratos: [informe diário](docs/profiling/fund_daily_report.md), [cadastro](docs/profiling/registry_report.md), [CDI](docs/profiling/cdi_report.md).
-- **Qualidade e cadeia de suprimentos**: lint, testes com piso de 90% de cobertura, bandit, pip-audit nos dois lockfiles (com hash), gitleaks e actions fixadas por SHA.
+- **Gold em dbt + DuckDB, adiantada e validada só contra fixtures** (a Silver real ainda não exporta): marts com grão declarado e testado, métricas de mercado em decimal, paridade com um cálculo independente em Python e `dbt docs` com linhagem ([runbook](docs/runbooks/dbt.md), [ADR-0007](docs/decisions/ADR-0007-gold-em-dbt-sobre-parquet.md)). O contrato de entrada está no [SDD §5.4.1](docs/SDD.md) e depende de confirmação na Fase 3.
+- **Qualidade e cadeia de suprimentos**: lint, testes com piso de 90% de cobertura, bandit, pip-audit nos três lockfiles (com hash), gitleaks e actions fixadas por SHA.
 
 ## Requisitos
 
@@ -40,7 +41,7 @@ A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de c
 make setup      # cria .venv, instala dependências travadas (com hash) e hooks de pre-commit
 make lint       # ruff
 make test       # testes sem rede, com piso de cobertura
-make security   # bandit + pip-audit em requirements/dev.lock e requirements/spark.lock
+make security   # bandit + pip-audit nos três lockfiles
 
 make extract ARGS="--mode daily"                                  # M e M-1, cadastro e CDI
 make extract ARGS="--mode weekly"                                 # M-2 a M-11
@@ -52,6 +53,10 @@ make setup-spark   # WSL: uv, Python 3.12, Temurin 17, venv do Spark e teste de 
 make bronze        # versões baixadas → Bronze Delta
 make silver        # competências com CSV novo → Silver (ARGS="--full-rebuild" refaz todas)
 make test-spark    # testes que precisam de Spark
+
+make setup-dbt     # dbt + DuckDB (lock próprio, sem Spark)
+make dbt           # Gold: seed, modelos e testes sobre data/export ([runbook](docs/runbooks/dbt.md))
+make test-dbt      # paridade das métricas da Gold sobre o export de fixtures
 ```
 
 Códigos de saída de todas as CLIs: `0` sucesso · `1` parcial (alguma unidade falhou e ficou registrada) · `2` argumentos inválidos · `3` erro inesperado · `4` outra execução da mesma etapa em andamento ([SDD §6.1](docs/SDD.md)).
@@ -66,6 +71,7 @@ Os dados ficam em `data/` (fora do controle de versão).
 - [Regras de negócio](docs/business_rules.md)
 - [Dicionário de dados](docs/data_dictionary.md)
 - [Decisões de arquitetura](docs/decisions/)
+- Runbooks: [Bronze](docs/runbooks/bronze.md), [Gold (dbt)](docs/runbooks/dbt.md)
 - [Relatórios de fase e auditoria](docs/reports/)
 
 ## Licença
