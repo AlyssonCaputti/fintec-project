@@ -1,0 +1,141 @@
+version: 2
+
+models:
+  - name: stg_fund_daily
+    description: Informe diário vigente, com tipos do contrato da Silver conferidos por cast.
+    meta:
+      grain: cnpj x subclass_id x reference_date
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, reference_date]
+    columns:
+      - name: cnpj
+        description: CNPJ do fundo ou da classe, sem máscara (BR-KEY-01).
+        tests: [not_null]
+      - name: subclass_id
+        description: Identificador da subclasse; vazio quando não há (nunca nulo, BR-KEY-03).
+        tests: [not_null]
+      - name: reference_date
+        tests: [not_null]
+      - name: quota_value
+        description: Cota DECIMAL(27,12), sempre positiva (BR-VAL-06).
+        tests:
+          - not_null
+          - expression_is_true:
+              arguments:
+                expression: quota_value > 0
+      - name: net_asset_value
+        tests: [not_null]
+      - name: inflow
+        tests:
+          - expression_is_true:
+              arguments:
+                expression: inflow >= 0
+      - name: outflow
+        tests:
+          - expression_is_true:
+              arguments:
+                expression: outflow >= 0
+      - name: source_file_sha256
+        description: Versão de arquivo que trouxe o valor vigente, para o rastreio até a landing.
+
+  - name: stg_fund_registry
+    description: Cadastro com validade (SCD2) por série do informe.
+    meta:
+      grain: cnpj x subclass_id x valid_from
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, valid_from]
+      - expression_is_true:
+          arguments:
+            expression: valid_from <= valid_to
+    columns:
+      - name: cnpj
+        tests: [not_null]
+      - name: subclass_id
+        tests: [not_null]
+      - name: entity_level
+        tests:
+          - accepted_values:
+              arguments:
+                values: [FUND, CLASS, SUBCLASS, LEGACY]
+
+  - name: stg_fund_manager
+    description: Ponte fundo x gestora com validade; um fundo pode ter mais de uma gestora ao mesmo tempo.
+    meta:
+      grain: cnpj x subclass_id x manager_key x valid_from
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, manager_key, valid_from]
+      - expression_is_true:
+          arguments:
+            expression: valid_from <= valid_to
+    columns:
+      - name: manager_key
+        description: CNPJ da gestora PJ ou HMAC do CPF da gestora PF (BR-LGPD-01).
+        tests: [not_null]
+      - name: manager_name
+        description: Nulo para pessoa física (BR-LGPD-02).
+        tests:
+          - expression_is_true:
+              arguments:
+                expression: manager_person_type = 'PJ' or manager_name is null
+      - name: manager_person_type
+        tests:
+          - accepted_values:
+              arguments:
+                values: [PJ, PF]
+
+  - name: stg_cdi_daily
+    description: Taxa diária do CDI (SGS 12).
+    meta:
+      grain: rate_date
+    columns:
+      - name: rate_date
+        tests: [unique, not_null]
+      - name: daily_factor
+        description: 1 + taxa/100, DECIMAL(20,16).
+        tests:
+          - expression_is_true:
+              arguments:
+                expression: daily_factor * 100 = 100 + daily_rate_pct
+
+  - name: stg_fund_daily_changes
+    description: Log de correções retroativas, uma linha por campo alterado.
+    meta:
+      grain: cnpj x subclass_id x reference_date x field_name x new_file_sha256
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, reference_date, field_name, new_file_sha256]
+    columns:
+      - name: previous_file_sha256
+        tests: [not_null]
+      - name: new_file_sha256
+        tests: [not_null]
+
+  - name: stg_nav_reconciliation
+    description: Reconciliação da identidade do PL calculada na Silver (BR-REC).
+    meta:
+      grain: cnpj x subclass_id x reference_date
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, reference_date]
+    columns:
+      - name: reconciliation_status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - GAP
+                  - ORPHAN_REGISTRY
+                  - STATUS_MISMATCH
+                  - DIVERGENT
+                  - EXPLAINED
+                  - WITHIN_TOLERANCE
+                  - MATCHED

@@ -1,0 +1,25 @@
+version: 2
+
+# O export da Silver (SDD 5.4.1) é lido direto dos Parquet: o diretório vem de FINFLOW_EXPORT_DIR
+# (padrão data/export, relativo a onde o dbt roda). As tabelas particionadas trazem
+# `reference_month` do nome da pasta, no estilo Hive.
+sources:
+  - name: silver_export
+    description: Snapshot Parquet determinístico da Silver, gravado por `finflow.export` (Fase 5).
+    meta:
+      external_location: >-
+        read_parquet('{{ env_var('FINFLOW_EXPORT_DIR', 'data/export') }}/{name}/**/*.parquet',
+        hive_partitioning = true, union_by_name = true)
+    tables:
+      - name: fund_daily
+        description: Versão vigente do informe diário por chave natural (cnpj, subclass_id, reference_date).
+      - name: fund_daily_changes
+        description: Log de correções retroativas da fonte, uma linha por campo alterado (BR-CDC-02).
+      - name: fund_registry_scd2
+        description: Cadastro com validade (SCD2) por série do informe, sem gestor.
+      - name: fund_manager_scd2
+        description: Tabela ponte fundo × gestor com validade; um fundo pode ter mais de um gestor.
+      - name: cdi_daily
+        description: Taxa do CDI por dia útil, publicada pelo BCB (série SGS 12).
+      - name: nav_reconciliation
+        description: Resultado da reconciliação da identidade do PL por série e dia (BR-REC).

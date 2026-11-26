@@ -1,0 +1,74 @@
+version: 2
+
+models:
+  - name: int_registry_current
+    description: Versão vigente do cadastro por série, com a quantidade de gestoras vigentes.
+    meta:
+      grain: cnpj x subclass_id
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id]
+
+  - name: int_fund_daily_enriched
+    description: >
+      Informe diário com calendário, cadastro vigente na data (BR-SCD-05), contagem de gestoras
+      e as marcas que evitam dupla contagem (BR-MET-08).
+    meta:
+      grain: cnpj x subclass_id x reference_date
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, reference_date]
+    columns:
+      - name: business_day_number
+        description: Número do dia útil no calendário; nulo só se a data está fora da cobertura.
+        tests: [not_null]
+      - name: is_aggregate_of_subclasses
+        description: Verdadeiro na linha de total da classe que convive com linhas de subclasse.
+      - name: is_period_end_date
+        description: Último dia com informe no mês (o dia útil final quando o mês fechou).
+
+  - name: int_daily_returns
+    description: Retorno diário pela cota entre dias úteis consecutivos sem lacuna (BR-MET-01).
+    meta:
+      grain: cnpj x subclass_id x reference_date
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, reference_date]
+    columns:
+      - name: quota_ratio_scaled
+        description: Razão das cotas como inteiro escalado por 10^18 (evita o DOUBLE da divisão).
+
+  - name: int_monthly_return_statistics
+    description: Retorno composto, CDI composto, desvio padrão e drawdown por série e mês.
+    meta:
+      grain: cnpj x subclass_id x reference_month_start
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, reference_month_start]
+    columns:
+      - name: daily_return_standard_deviation
+        description: DOUBLE, permitido só para estatística na Gold (BR-NUM-04).
+
+  - name: int_nav_reconciliation
+    description: Reconciliação com tipo de fundo e mês, e o status recalculado pela precedência (BR-REC-07).
+    meta:
+      grain: cnpj x subclass_id x reference_date
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, reference_date]
+
+  - name: int_manager_attribution_monthly
+    description: >
+      PL e fluxo atribuídos às gestoras vigentes, com peso 1/n quando há mais de uma. Valores sem
+      arredondar (DECIMAL(38,20)); os marts arredondam a centavos.
+    meta:
+      grain: manager_key x fund_type x reference_month_start
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [manager_key, fund_type, reference_month_start]

@@ -1,0 +1,195 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: Calendário de dias úteis ANBIMA (seed gerada de configs/calendars), de 2000 a 2027.
+    meta:
+      grain: calendar_date
+    columns:
+      - name: calendar_date
+        tests: [unique, not_null]
+      - name: is_business_day
+        description: Dia que não é fim de semana nem feriado; é o calendário do CDI e do informe.
+      - name: business_day_number
+        description: Contagem acumulada de dias úteis; a diferença entre duas datas mede a lacuna.
+        tests: [not_null]
+      - name: is_come_cotas_date
+        description: Último dia útil de maio e de novembro (BR-REC-02).
+
+  - name: dim_fund
+    description: Cadastro da série do informe com histórico (SCD2); gestora fica na ponte.
+    meta:
+      grain: cnpj x subclass_id x valid_from
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, valid_from]
+    columns:
+      - name: fund_version_key
+        tests: [unique, not_null]
+      - name: registry_status
+        description: Situação na CVM (Em Funcionamento Normal, Cancelado, ...).
+
+  - name: bridge_fund_manager
+    description: Relação 1:N entre série e gestora, com validade.
+    meta:
+      grain: cnpj x subclass_id x manager_key x valid_from
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, manager_key, valid_from]
+    columns:
+      - name: fund_manager_key
+        tests: [unique, not_null]
+      - name: manager_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_manager')
+                field: manager_key
+
+  - name: dim_manager
+    description: Uma linha por gestora; `NOT_INFORMED` junta as séries sem gestora no cadastro.
+    meta:
+      grain: manager_key
+    columns:
+      - name: manager_key
+        tests: [unique, not_null]
+      - name: manager_name
+        description: Nome da versão mais recente; nulo para pessoa física (BR-LGPD-02).
+
+  - name: fct_fund_daily
+    description: Fato diário por série, com retorno, fluxo, status de reconciliação e rastreio da fonte.
+    meta:
+      grain: cnpj x subclass_id x reference_date
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, reference_date]
+    columns:
+      - name: reference_date
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: calendar_date
+      - name: daily_return
+        description: Retorno diário DECIMAL(38,18); nulo sem dia útil anterior consecutivo (BR-MET-01).
+      - name: net_flow
+        description: Captação menos resgate do dia (BR-MET-07), DECIMAL(38,2).
+      - name: manager_count
+        description: Gestoras vigentes na data; zero quando o cadastro não tem gestora.
+      - name: source_file_sha256
+        description: Versão de arquivo da fonte que trouxe o valor vigente.
+        tests: [not_null]
+
+  - name: fct_fund_monthly_performance
+    description: Retorno, CDI, volatilidade, drawdown, fluxo e PL de fim de período por série e mês.
+    meta:
+      grain: cnpj x subclass_id x reference_month_start
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, reference_month_start]
+    columns:
+      - name: period_return
+        description: Produto de (1 + r_d) menos 1 sobre os retornos válidos do mês (BR-MET-02).
+      - name: cdi_accumulated_return
+        description: Produto dos fatores do CDI nos mesmos dias menos 1 (BR-MET-03); nulo se algum dia não tem CDI.
+      - name: percent_of_cdi
+        description: period_return / cdi_accumulated_return, só com CDI positivo (BR-MET-04). 1,00 = 100% do CDI.
+      - name: annualized_volatility
+        description: DOUBLE (BR-NUM-04). Desvio padrão amostral dos retornos x raiz de 252, com 21 observações ou mais (BR-MET-05).
+      - name: max_drawdown
+        description: Menor razão cota / pico do mês menos 1 (BR-MET-06); 0 se a cota nunca caiu do pico.
+      - name: net_flow
+        description: Soma de captação menos resgate no mês (BR-MET-07).
+      - name: period_end_net_asset_value
+        description: PL no último dia com informe do mês; nulo se a série não informou nesse dia.
+
+  - name: fct_manager_flows_monthly
+    description: Captação líquida e AUM por gestora e mês. PL e fluxo de fundo com mais de uma gestora são divididos em partes iguais.
+    meta:
+      grain: manager_key x reference_month_start
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [manager_key, reference_month_start]
+    columns:
+      - name: manager_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_manager')
+                field: manager_key
+      - name: assets_under_management
+        description: Soma do PL das séries no fim do período, sem o total de classe (BR-MET-08), em centavos.
+
+  - name: fct_manager_market_share_monthly
+    description: Participação da gestora no AUM do tipo de fundo, por mês (BR-MET-09).
+    meta:
+      grain: manager_key x fund_type x reference_month_start
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [manager_key, fund_type, reference_month_start]
+    columns:
+      - name: manager_key
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_manager')
+                field: manager_key
+      - name: market_share
+        description: AUM da gestora / AUM do tipo de fundo, DECIMAL(38,18); 1,00 = 100%.
+
+  - name: fct_nav_reconciliation
+    description: Reconciliação da identidade do PL por série e dia, com os valores usados no cálculo (BR-REC-08).
+    meta:
+      grain: cnpj x subclass_id x reference_date
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, reference_date]
+    columns:
+      - name: reconciliation_status
+        tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - GAP
+                  - ORPHAN_REGISTRY
+                  - STATUS_MISMATCH
+                  - DIVERGENT
+                  - EXPLAINED
+                  - WITHIN_TOLERANCE
+                  - MATCHED
+
+  - name: fct_data_corrections
+    description: Correções retroativas da fonte, uma linha por chave e versão de arquivo (BR-CDC-02).
+    meta:
+      grain: cnpj x subclass_id x reference_date x new_file_sha256
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [cnpj, subclass_id, reference_date, new_file_sha256]
+    columns:
+      - name: correction_key
+        tests: [unique, not_null]
+
+  - name: fct_source_correction_rate_monthly
+    description: Taxa de correção retroativa por competência (BR-MET-10).
+    meta:
+      grain: reference_month_start
+    columns:
+      - name: reference_month_start
+        tests: [unique, not_null]
+      - name: correction_rate
+        description: Chaves corrigidas / chaves publicadas, DECIMAL(38,18).
+        tests:
+          - expression_is_true:
+              arguments:
+                expression: correction_rate between 0 and 1

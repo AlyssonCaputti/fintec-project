@@ -1,0 +1,34 @@
+name: finflow
+version: "1.0.0"
+config-version: 2
+profile: finflow
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+target-path: "target"
+log-path: "logs"
+clean-targets: ["target", "logs", "dbt_packages"]
+
+vars:
+  # BR-MET-05: volatilidade só com 21 observações; anualizada por 252 dias úteis.
+  minimum_volatility_observations: 21
+  business_days_per_year: 252
+
+models:
+  finflow:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: table
+    marts:
+      +materialized: table
+
+seeds:
+  finflow:
+    business_calendar:
+      +column_types:
+        calendar_date: date
+        is_weekend: boolean
+        is_holiday: boolean
