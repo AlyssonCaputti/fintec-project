@@ -10,6 +10,10 @@ PYTHON := $(VENV_BIN)/python
 LOCK_FILE := requirements/dev.lock
 SPARK_LOCK_FILE := requirements/spark.lock
 DBT_LOCK_FILE := requirements/dbt.lock
+DBT := $(VENV_BIN)/dbt
+DBT_PROJECT_FLAGS := --project-dir dbt --profiles-dir dbt
+# Diretório do export Parquet da Silver; make dbt EXPORT_DIR=outro/caminho muda a origem.
+EXPORT_DIR ?= data/export
 
 # Spark roda só no WSL/Linux (ADR-0001); no Windows os alvos abaixo delegam para o WSL.
 WSL_DISTRIBUTION ?= Ubuntu
@@ -86,6 +90,15 @@ lock-dbt:
 
 test-dbt:
 	$(PYTHON) -m pytest -m dbt $(ARGS)
+
+# Rodar do diretório raiz: os caminhos relativos do export e do warehouse partem dele.
+dbt:
+	$(PYTHON) -c "import pathlib; pathlib.Path('data/warehouse').mkdir(parents=True, exist_ok=True)"
+	FINFLOW_EXPORT_DIR=$(EXPORT_DIR) $(DBT) build $(DBT_PROJECT_FLAGS) $(ARGS)
+
+dbt-docs:
+	$(PYTHON) -c "import pathlib; pathlib.Path('data/warehouse').mkdir(parents=True, exist_ok=True)"
+	FINFLOW_EXPORT_DIR=$(EXPORT_DIR) $(DBT) docs generate $(DBT_PROJECT_FLAGS) $(ARGS)
 
 # Regera a seed de dias úteis; o teste unitário falha se a versionada estiver defasada.
 dbt-calendar:

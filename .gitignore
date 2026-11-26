@@ -30,6 +30,7 @@ derby.log
 dbt/target/
 dbt/logs/
 dbt/dbt_packages/
+dbt/.user.yml
 
 # Editores e SO
 .vscode/
