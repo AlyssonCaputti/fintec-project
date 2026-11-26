@@ -61,6 +61,7 @@ def synthetic_cnpjs() -> dict[str, str]:
         "complete": make_valid_cnpj("910000000001"),
         "with_gap": make_valid_cnpj("910000000002"),
         "come_cotas": make_valid_cnpj("910000000003"),
+        "with_subclasses": make_valid_cnpj("910000000004"),
     }
 
 
@@ -97,6 +98,7 @@ def build_synthetic_series(
     skipped_days: frozenset[date] = frozenset(),
     come_cotas_days: frozenset[date] = frozenset(),
     fund_type: str = "CLASSES - FIF",
+    subclass_id: str = "",
 ) -> list[dict[str, Any]]:
     """Série diária com cota, PL e fluxos coerentes (a identidade do PL fecha em centavos)."""
     random_generator = random.Random(seed)  # noqa: S311
@@ -115,7 +117,15 @@ def build_synthetic_series(
         if day not in skipped_days:
             rows.append(
                 _synthetic_row(
-                    cnpj, fund_type, day, position, quota, net_asset_value, inflow, outflow
+                    cnpj,
+                    subclass_id,
+                    fund_type,
+                    day,
+                    position,
+                    quota,
+                    net_asset_value,
+                    inflow,
+                    outflow,
                 )
             )
     return rows
@@ -123,6 +133,7 @@ def build_synthetic_series(
 
 def _synthetic_row(
     cnpj: str,
+    subclass_id: str,
     fund_type: str,
     day: date,
     position: int,
@@ -135,7 +146,7 @@ def _synthetic_row(
     return {
         "fund_type": fund_type,
         "cnpj": cnpj,
-        "subclass_id": "",
+        "subclass_id": subclass_id,
         "reference_date": day,
         "total_value": (net_asset_value * Decimal("1.01")).quantize(CENTS),
         "quota_value": quota,
@@ -144,7 +155,7 @@ def _synthetic_row(
         "outflow": outflow,
         "shareholders": 1000 + position,
         "source_layout": SYNTHETIC_SOURCE_LAYOUT,
-        "record_hash": hashlib.sha256(f"{cnpj}|{day}".encode()).hexdigest(),
+        "record_hash": hashlib.sha256(f"{cnpj}|{subclass_id}|{day}".encode()).hexdigest(),
         "valid_from_file": SYNTHETIC_FILE_SHA256,
         "source_line_number": position + 2,
         "first_seen_at": moment,

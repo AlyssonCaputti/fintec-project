@@ -47,7 +47,16 @@ COME_COTAS_SERIES_START = date(2026, 5, 27)
 COME_COTAS_SERIES_END = date(2026, 6, 8)
 CDI_FIRST_DAY = date(2026, 5, 1)
 ZERO_CDI_MONTH = (2026, 9)
-SYNTHETIC_SEEDS = {"complete": 101, "with_gap": 202, "come_cotas": 303}
+SUBCLASS_SERIES_START = date(2026, 10, 26)
+LONG_SERIES_END_OF_OCTOBER = date(2026, 10, 30)
+SYNTHETIC_SEEDS = {
+    "complete": 101,
+    "with_gap": 202,
+    "come_cotas": 303,
+    "subclass_a": 404,
+    "subclass_b": 505,
+}
+SYNTHETIC_SUBCLASS_IDS = ("SYNTHSUBA", "SYNTHSUBB")
 
 
 @dataclass(frozen=True)
@@ -70,8 +79,8 @@ def build_silver_export(scenario: Scenario) -> SilverExport:
         if scenario_file.role in VERSION_ROLES
     ]
     silver = build_silver(parsed_versions)
-    class_total_rows = _class_total_rows(silver.fund_daily_rows)
     series_with_own_quota = [*silver.fund_daily_rows, *_synthetic_rows(calendar)]
+    class_total_rows = _class_total_rows(series_with_own_quota)
     fund_daily_rows = [*series_with_own_quota, *class_total_rows]
     plan = _plan_registry(scenario, fund_daily_rows)
     registry_rows, manager_rows = build_registry(_series_profiles(fund_daily_rows), plan)
@@ -112,11 +121,15 @@ def _write_table(
         insert_statement,
         [[row[column_name] for column_name in table.column_names] for row in rows],
     )
-    target = (root / table.name).as_posix()
+    table_directory = root / table.name
     options = "format parquet, overwrite_or_ignore"
     if table.partition_column:
+        target = table_directory
         options += f", partition_by ({table.partition_column})"
-    connection.execute(f"copy \"{table.name}\" to '{target}' ({options})")
+    else:
+        table_directory.mkdir(parents=True, exist_ok=True)
+        target = table_directory / "data_0.parquet"
+    connection.execute(f"copy \"{table.name}\" to '{target.as_posix()}' ({options})")
 
 
 def _class_total_rows(fund_daily_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -128,7 +141,21 @@ def _synthetic_rows(calendar: BusinessCalendar) -> list[dict[str, Any]]:
     cnpjs = synthetic_cnpjs()
     long_days = _business_days(calendar, LONG_SERIES_START, LONG_SERIES_END)
     come_cotas_days = _business_days(calendar, COME_COTAS_SERIES_START, COME_COTAS_SERIES_END)
+    subclass_days = _business_days(calendar, SUBCLASS_SERIES_START, LONG_SERIES_END_OF_OCTOBER)
+    subclass_series = [
+        row
+        for subclass_id, seed_name in zip(
+            SYNTHETIC_SUBCLASS_IDS, ("subclass_a", "subclass_b"), strict=True
+        )
+        for row in build_synthetic_series(
+            cnpjs["with_subclasses"],
+            subclass_days,
+            SYNTHETIC_SEEDS[seed_name],
+            subclass_id=subclass_id,
+        )
+    ]
     return [
+        *subclass_series,
         *build_synthetic_series(cnpjs["complete"], long_days, SYNTHETIC_SEEDS["complete"]),
         *build_synthetic_series(
             cnpjs["with_gap"],
