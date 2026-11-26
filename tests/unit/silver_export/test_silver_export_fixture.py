@@ -6,33 +6,19 @@ from typing import Any
 import pytest
 
 from finflow.contracts.cnpj import has_valid_check_digits
-from tests.fixtures.fault_generator.fault_catalog import FaultType
 from tests.fixtures.fault_generator.scenario import FaultScenarioFactory, Scenario
 from tests.fixtures.silver_export.builder import SilverExport, build_silver_export
 from tests.fixtures.silver_export.contract import EXPORT_TABLES
+from tests.fixtures.silver_export.presets import EXPORT_FAULTS, EXPORT_SEED
 from tests.fixtures.silver_export.reconciliation_standin import STATUS_PRECEDENCE
 from tests.fixtures.silver_export.reference_data import make_valid_cnpj
 
-SEED = 20261015
-ALL_EXPORT_FAULTS = [
-    FaultType.EXTRA_COLUMN,
-    FaultType.INVALID_CNPJ_CHECK_DIGIT,
-    FaultType.ZERO_QUOTA,
-    FaultType.NEGATIVE_FLOW,
-    FaultType.UNPARSEABLE_DATE,
-    FaultType.DUPLICATE_KEY,
-    FaultType.LATIN1_TEXT,
-    FaultType.BUSINESS_DAY_GAP,
-    FaultType.NAV_IDENTITY_BREAK,
-    FaultType.RETROACTIVE_CORRECTION,
-    FaultType.MISSING_IN_LATEST,
-]
 VERSIONS_PER_COMPETENCE = 2
 
 
 @pytest.fixture
 def scenario(fault_scenario_factory: FaultScenarioFactory) -> Scenario:
-    return fault_scenario_factory(SEED, ALL_EXPORT_FAULTS)
+    return fault_scenario_factory(EXPORT_SEED, EXPORT_FAULTS)
 
 
 @pytest.fixture
@@ -144,7 +130,7 @@ def test_generated_cnpj_has_valid_check_digits() -> None:
 def test_same_seed_builds_the_same_export(
     fault_scenario_factory: FaultScenarioFactory,
 ) -> None:
-    first = build_silver_export(fault_scenario_factory(SEED, ALL_EXPORT_FAULTS))
-    second = build_silver_export(fault_scenario_factory(SEED, ALL_EXPORT_FAULTS))
+    first = build_silver_export(fault_scenario_factory(EXPORT_SEED, EXPORT_FAULTS))
+    second = build_silver_export(fault_scenario_factory(EXPORT_SEED, EXPORT_FAULTS))
 
     assert first.tables == second.tables
