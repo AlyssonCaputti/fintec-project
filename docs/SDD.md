@@ -194,6 +194,27 @@ Como foi implementado (Fase 3a, [ADR-0007](decisions/ADR-0007-silver-recalcula-a
 - Sem UDF Python: CNPJ (normalização e DV alfanumérico), datas e números são expressões do Spark; a paridade do CNPJ com `contracts.cnpj` é testada.
 - Métricas por execução ficam no log JSON (`rows_bronze`, `rows_silver_inserted`, `rows_silver_updated`, `rows_quarantined`, `duration_seconds`, com inserções/atualizações tiradas do `operationMetrics` do MERGE); `pipeline_metrics` ainda não existe e entra na Fase 7.
 
+#### 5.4.1 Contrato de export da Silver para a Gold — a confirmar na Fase 3
+
+A Gold foi construída antes da Silver real, contra fixtures (`tests/fixtures/silver_export/`, que transcreve este contrato em DDL de DuckDB). Tudo abaixo é a suposição que a Fase 3 precisa reconciliar; divergência muda o `contract.py` da fixture e as fontes do dbt, não os modelos.
+
+Formato: Parquet em `data/export/<tabela>/`, uma pasta por tabela; as tabelas com `reference_month` (texto `AAAA-MM`) são particionadas por ele no estilo Hive (`reference_month=2026-10/`), e a coluna **não** vai dentro do arquivo. Tipos: dinheiro `DECIMAL(17,2)`, cota `DECIMAL(27,12)`, nunca `DOUBLE` (BR-NUM-01).
+
+| Tabela | Grão | Colunas além das da SPEC §5.2–5.4 (suposições) |
+|---|---|---|
+| `fund_daily` | `(cnpj, subclass_id, reference_date)` | `source_line_number` (linha no CSV da versão vigente, para o rastreio do §11 da SPEC), `flag_negative_nav` (BR-VAL-09), `flag_missing_in_latest` (BR-CDC-04) |
+| `fund_daily_changes` | uma linha por campo alterado | `cnpj, subclass_id, reference_date, field_name, previous_value, new_value` (os dois valores como texto, `Decimal` serializado), `previous_file_sha256, new_file_sha256, changed_at, _run_id` |
+| `fund_registry_scd2` | `(cnpj, subclass_id, valid_from)` | `entity_level, fund_type, fund_name, registry_status, anbima_classification, administrator_name, valid_from, valid_to (9999-12-31 aberto), is_current, attr_hash`. **Sem gestor** |
+| `fund_manager_scd2` | `(cnpj, subclass_id, manager_key, valid_from)` | tabela ponte da relação 1:N fundo × gestor: `manager_key` (CNPJ do gestor PJ; HMAC do CPF se PF, BR-LGPD-01), `manager_name` (nulo para PF, BR-LGPD-02), `manager_person_type` (`PJ`/`PF`), `valid_from, valid_to, is_current` |
+| `cdi_daily` | `rate_date` | como a SPEC §5.4 |
+| `nav_reconciliation` | `(cnpj, subclass_id, reference_date)` | `previous_reference_date, reconciliation_status, reconciliation_flags (array), explained_reason, missing_business_days, net_asset_value, previous_net_asset_value, quota_value, previous_quota_value, inflow, outflow, implied_flow, reported_flow, divergence, relative_divergence` (os três últimos nulos em GAP: não se compara através da lacuna), `source_file_sha256, previous_source_file_sha256, _run_id` (BR-REC-08) |
+
+Suposições de modelagem:
+- O export já resolve a hierarquia do cadastro: cada linha de `fund_registry_scd2` e `fund_manager_scd2` usa o par `(cnpj, subclass_id)` da série do informe (classe → `subclass_id = ''`; subclasse → `ID_Subclasse`), com o gestor herdado do fundo.
+- `flag_*` são booleanos nunca nulos; `reconciliation_flags` contém todas as condições detectadas e o status é a de maior precedência (BR-REC-07); `EXPLAINED` substitui `DIVERGENT`/`WITHIN_TOLERANCE` no dia explicado.
+- Uma linha de total de classe (`subclass_id = ''` para uma classe que também informa subclasses) pode existir no informe; a Gold não a soma junto com as subclasses (BR-MET-08). Se a CVM não publicar essa linha, a regra continua valendo sem efeito.
+- Uma chave em quarentena não aparece em `fund_daily`: o dia some da série e a Gold trata como lacuna de dia útil.
+
 ### 5.5 Gold
 
 Modelos e grãos na SPEC §6. Cada mart declara `meta.grain` e tem teste de unicidade no grão.
@@ -300,7 +321,7 @@ Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
 ## 10. Segurança e privacidade
 
 - Segredos só em variável de ambiente; `.env` fora do Git; gitleaks no pre-commit e na CI.
-- Dependências travadas **com hash**: `requirements/dev.lock` (pip-compile `--generate-hashes --allow-unsafe`, que trava também pip e setuptools) `requirements/spark.lock` (`uv pip compile --generate-hashes` pelo `make lock-spark`, só resolução, sem JVM) e `requirements/dbt.lock` (pip-compile com os extras `dev` e `dbt`, pelo `make lock-dbt`; fora do lock do Spark, porque a Gold não usa JVM). `make setup` e a CI instalam com `--require-hashes`.
+- Dependências travadas **com hash**: `requirements/dev.lock` (pip-compile `--generate-hashes --allow-unsafe`, que trava também pip e setuptools), `requirements/spark.lock` (`uv pip compile --generate-hashes` pelo `make lock-spark`, só resolução, sem JVM) e `requirements/dbt.lock` (pip-compile com os extras `dev` e `dbt`, pelo `make lock-dbt`; fora do lock do Spark, porque a Gold não usa JVM). `make setup` e a CI instalam com `--require-hashes`.
 - `pip-audit --require-hashes --disable-pip` nos **três** lockfiles (`make security` e CI) — sem pip, a auditoria lê as versões travadas e não baixa nem compila o PySpark; bandit no código.
 - Actions do GitHub fixadas por SHA de commit, com a tag no comentário (`actions/checkout@<sha> # v4.4.0`); atualizar é trocar SHA e tag juntos.
 - Ainda em aberto: os jars do Delta são resolvidos no Maven em tempo de execução sem checksum fixado (precisa do Spark para validar; fica para depois da Fase 3a).
