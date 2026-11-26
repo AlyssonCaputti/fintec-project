@@ -36,12 +36,12 @@ lock:
 		--output-file $(LOCK_FILE) pyproject.toml
 
 lint:
-	$(PYTHON) -m ruff check src tests
-	$(PYTHON) -m ruff format --check src tests
+	$(PYTHON) -m ruff check src tests scripts
+	$(PYTHON) -m ruff format --check src tests scripts
 
 format:
-	$(PYTHON) -m ruff check --fix src tests
-	$(PYTHON) -m ruff format src tests
+	$(PYTHON) -m ruff check --fix src tests scripts
+	$(PYTHON) -m ruff format src tests scripts
 
 test:
 	$(PYTHON) -m pytest -m "not network and not spark and not dbt" --cov=finflow
@@ -86,6 +86,10 @@ lock-dbt:
 
 test-dbt:
 	$(PYTHON) -m pytest -m dbt $(ARGS)
+
+# Regera a seed de dias úteis; o teste unitário falha se a versionada estiver defasada.
+dbt-calendar:
+	$(PYTHON) scripts/dbt/generate_business_calendar_seed.py
 
 clean:
 	$(PYTHON) -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('.pytest_cache', '.ruff_cache', 'build')]"
