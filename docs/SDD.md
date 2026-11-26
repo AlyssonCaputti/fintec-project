@@ -69,7 +69,7 @@
 | `finflow.silver` | Bronze → Silver, quarentena, CDC, SCD2, LGPD | `FundDailyTransformer`, `RegistryHistoryBuilder`, `CdiTransformer`, CLI | 3 |
 | `finflow.reconciliation` | Identidade de PL, cadastro × informe, lacunas | `NavReconciler`, CLI | 4 |
 | `finflow.export` | Silver → Parquet para o dbt | `export_silver`, CLI | 5 |
-| `dbt/` | Gold (staging, intermediate, marts) | modelos e testes dbt | 5 |
+| `dbt/` | Gold (staging, intermediate, marts) | modelos e testes dbt; `make dbt` ([ADR-0007](decisions/ADR-0007-gold-em-dbt-sobre-parquet.md)) | 5 |
 | `dags/` | DAGs do Airflow | só chamadas de CLI | 6 |
 | `finflow.storage` | Resolução de caminhos local × `abfss://` | `resolve_lakehouse_path` | 7 |
 
@@ -217,7 +217,34 @@ Suposições de modelagem:
 
 ### 5.5 Gold
 
-Modelos e grãos na SPEC §6. Cada mart declara `meta.grain` e tem teste de unicidade no grão.
+Modelos e grãos na SPEC §6, [ADR-0007](decisions/ADR-0007-gold-em-dbt-sobre-parquet.md). Cada mart declara `meta.grain` e tem teste de unicidade nele (`unique_combination`, em `dbt/tests/generic/`).
+
+```
+export Parquet (§5.4.1) ─► staging (views, contrato por cast) ─► intermediate (tabelas) ─► marts (tabelas)
+business_calendar (seed) ──────────────────────────────────────► dim_date ─┘
+```
+
+Camadas e modelos (os marcados com + não estão na lista da SPEC §6 e existem por uma razão de design):
+- **staging:** `stg_fund_daily`, `stg_fund_registry`, `stg_cdi_daily`, `stg_fund_daily_changes`, `stg_fund_manager`+ (ponte fundo × gestora), `stg_nav_reconciliation`+. Só renomeia e converte tipos; cast explícito impõe o contrato da Silver.
+- **intermediate:** `int_fund_daily_enriched` (calendário, cadastro vigente na data, nº de gestoras, marcas de total de classe e fim de período), `int_daily_returns`, `int_monthly_return_statistics`+ (retorno e CDI compostos, desvio padrão, drawdown), `int_nav_reconciliation`, `int_registry_current`, `int_manager_attribution_monthly`+ (PL e fluxo por gestora).
+- **marts:** os da SPEC §6, mais `bridge_fund_manager`+, `fct_manager_market_share_monthly`+ e `fct_source_correction_rate_monthly`+.
+
+Decisões de design:
+- **Calendário:** `dim_date` nasce da seed `dbt/seeds/business_calendar.csv`, gerada por `scripts/dbt/generate_business_calendar_seed.py` (`make dbt-calendar`) a partir de `configs/calendars/national_holidays.yaml` com `BusinessCalendar`. O dbt não reimplementa Páscoa nem feriados; teste unitário falha se a seed versionada divergir do YAML. A lacuna (BR-REC-03) é a diferença de `business_day_number` entre dois informes consecutivos da série.
+- **Retorno diário (BR-MET-01):** só quando as duas datas são dias úteis, consecutivos no calendário e com cota positiva; a linha de total de classe não gera retorno.
+- **Aritmética decimal (BR-NUM-01, BR-NUM-03):** o DuckDB devolve `DOUBLE` em `DECIMAL / DECIMAL`, então `dbt/macros/decimal_math.sql` divide e multiplica inteiros escalados por 10^18 (HUGEINT) e volta a `DECIMAL(38,18)` deslocando a vírgula sem passar por `DOUBLE`. A razão trunca em direção a zero em 18 casas; o produto encadeado (BR-MET-02/03) trunca a cada passo (`list_reduce`). Estouro de faixa levanta erro. Arredondamento só a centavos nos marts monetários (`round`, empate para longe de zero).
+- **`DOUBLE` permitido (BR-NUM-04):** só `annualized_volatility` (desvio padrão amostral × √252, com 21 observações ou mais, variáveis `minimum_volatility_observations` e `business_days_per_year` do projeto) e o desvio intermediário; um teste confere que nenhuma outra coluna dos marts é de ponto flutuante.
+- **Período e fim de período:** período = mês de calendário. O retorno de cada dia pertence ao mês desse dia (o primeiro dia útil usa a cota do último dia útil anterior). "Último dia útil do período" (BR-MET-08) é o último dia com informe no mês, que é o dia útil final quando o mês fechou e o mais recente quando está em andamento; série sem informe nesse dia não entra no AUM.
+- **CDI (BR-MET-03/04):** produto dos fatores nos mesmos dias com retorno do fundo; se faltar o CDI em algum desses dias, o acumulado é nulo e o percentual também. `percent_of_cdi` é nulo com CDI acumulado ≤ 0 (1,00 = 100% do CDI).
+- **Drawdown (BR-MET-06):** menor razão cota / pico do mês − 1, com o pico acumulado desde o primeiro informe do mês.
+- **Dupla contagem classe/subclasse (BR-MET-08):** a linha com `subclass_id = ''` que convive, no mesmo dia, com linhas de subclasse da mesma classe é total da classe (`is_aggregate_of_subclasses`) e fica fora de AUM, fluxo de gestora e retorno.
+- **Gestora 1:N:** o fato diário não leva gestora (manteria o grão). A atribuição é por `int_manager_attribution_monthly`: PL e fluxo vão a todas as gestoras vigentes na data (BR-SCD-05) em partes iguais (peso 1/n, truncado em 18 casas); série sem gestora vai para `NOT_INFORMED`. O AUM e o fluxo por gestora são somados sem arredondar (`DECIMAL(38,20)`) e arredondados a centavos no mart (BR-NUM-01); um teste confere que a soma das gestoras fecha com a das séries a menos do arredondamento.
+- **Participação (BR-MET-09):** a SPEC §6 dá grão gestora × mês a `fct_manager_flows_monthly`, mas a participação é sobre o AUM do tipo de fundo; por isso fica em `fct_manager_market_share_monthly` (gestora × tipo × mês). Tipo de fundo ausente (V0) vem do cadastro, senão `NOT_CLASSIFIED`.
+- **Correção da fonte (BR-MET-10):** `fct_data_corrections` agrega o log por chave e versão de arquivo; `fct_source_correction_rate_monthly` divide chaves corrigidas por chaves publicadas, por competência.
+- **Fora desta entrega:** rentabilidade em 12 meses (SPEC §7) e métricas por janela móvel; não há BR-MET para elas.
+- **Reconciliação:** a Gold não recalcula a identidade do PL (é da Fase 4); confere que o status gravado é o de maior precedência entre as flags (BR-REC-07) e que a divergência bate com os valores guardados (BR-REC-08).
+
+Configuração: o diretório do export vem de `FINFLOW_EXPORT_DIR` (padrão `data/export`), o warehouse de `FINFLOW_WAREHOUSE_PATH` (padrão `data/warehouse/finflow.duckdb`) e o teto de memória do DuckDB de `FINFLOW_DBT_MEMORY_LIMIT` (padrão 1 GB), todos lidos por `dbt/profiles.yml`.
 
 ## 6. Interfaces
 
@@ -336,9 +363,12 @@ Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
 | Unitário | `tests/unit/` | funções puras, contratos, regras BR | Windows e CI (padrão) |
 | Integração sem Spark | `tests/integration/` | extração ponta a ponta com servidor HTTP falso | Windows e CI (padrão) |
 | Integração Spark | `tests/spark/` (`@pytest.mark.spark`) | Bronze, Silver, reconciliação com fixtures pequenas | WSL (`make test-spark`) e CI (job `spark`: Temurin 17 + `requirements/spark.lock`, sem scripts do WSL) |
+| Gold (dbt) | `tests/dbt_project/` (`@pytest.mark.dbt`) | `dbt build` sobre o export de fixtures (`tests/fixtures/silver_export/`); cada métrica de BR-MET contra um cálculo independente em Python (decimais com diferença 0); três fundos reais conferidos à mão; build repetida idêntica; `dbt docs generate`; dbt test que falha com dado corrompido | Windows (`make test-dbt`) e CI (job `dbt`, `requirements/dbt.lock`, sem Spark) |
 | Arquitetura | `tests/architecture/` | regras de dependência da §4.2 | padrão |
 | Falhas | fixtures BR-FIX + manifesto | cada falha injetada detectada com o código esperado | Spark |
 | Rede real | `@pytest.mark.network` | contrato com as fontes reais | manual |
+
+`make test` exclui o marcador `dbt` (o lock padrão não traz o dbt); `make test-dbt` e o job `dbt` da CI o rodam.
 
 Gates: lint, formatação, testes padrão, bandit, pip-audit, gitleaks — todos obrigatórios no pre-commit e na CI.
 
@@ -377,7 +407,8 @@ Cobertura: a suíte padrão roda com `--cov=finflow` (`make test` e job `quality
 | BR-SCD, BR-LGPD | `silver.registry`, `contracts.registry_layouts` | Fase 3 |
 | BR-REC-02 (datas de come-cotas), BR-REC-03 (calendário e contagem de lacuna) | `contracts.business_calendar`, `common.holiday_calendar_config`, `configs/calendars/national_holidays.yaml` | `test_business_calendar.py`, `test_business_calendar_real_data.py`, `test_holiday_calendar_config.py` |
 | BR-REC | `reconciliation` | Fase 4 |
-| BR-MET | `dbt/models/marts` | Fase 5 |
+| BR-MET-01..10, BR-NUM-03/04 | `dbt/models/{intermediate,marts}`, `dbt/macros/decimal_math.sql` | `tests/dbt_project/test_gold_parity.py`, `dbt/tests/assert_*.sql` |
+| BR-SCD-05 (junção temporal), BR-REC-07/08 (consistência) | `dbt/models/intermediate/int_fund_daily_enriched.sql`, `int_nav_reconciliation.sql` | `dbt/tests/assert_reconciliation_*.sql`, `test_gold_parity.py` |
 | BR-FIX | `tests/fixtures` (gerador de falhas; `tests/fixtures/bronze` com manifesto) | Bronze: `test_file_level_faults_match_the_manifest_br_fix_02` (`tests/unit/bronze/test_ingestor.py`) e `test_fault_scenario_outcomes_match_the_manifest_br_fix_02` (`tests/spark/bronze/test_bronze_delta.py`); Silver: `test_every_row_fault_lands_in_quarantine_with_its_code_br_fix_02` e demais de `tests/spark/silver/test_silver_fault_manifest.py`; reconciliação na Fase 4 |
 | Arquitetura §4.2 | todos os pacotes | `tests/architecture/test_layering.py` |
 

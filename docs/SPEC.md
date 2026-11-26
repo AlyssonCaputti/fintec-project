@@ -153,9 +153,9 @@ Dados pessoais: `CPF_CNPJ_Gestor` com `Tipo_Pessoa_Gestor = PF` → HMAC-SHA256 
 - **Bronze:** append-only; uma linha por linha de arquivo por versão de arquivo. Reconstruível a partir da landing.
 - **Silver:** versão vigente por chave natural via MERGE; correções registradas em `fund_daily_changes`; reconstruível 100% a partir da Bronze com resultado idêntico.
 - **Gold (dbt):**
-  - staging: `stg_fund_daily`, `stg_fund_registry`, `stg_cdi_daily`, `stg_fund_daily_changes`
-  - intermediate: `int_fund_daily_enriched`, `int_daily_returns`, `int_nav_reconciliation`, `int_registry_current`
-  - marts: `fct_fund_daily` (grão: cnpj × subclasse × dia), `fct_fund_monthly_performance` (grão: cnpj × subclasse × mês), `fct_manager_flows_monthly` (grão: gestor × mês), `fct_nav_reconciliation` (grão: cnpj × subclasse × dia), `fct_data_corrections` (grão: chave × versão), `dim_fund` (SCD2), `dim_manager`, `dim_date`.
+  - staging: `stg_fund_daily`, `stg_fund_registry`, `stg_cdi_daily`, `stg_fund_daily_changes` (+ `stg_fund_manager`, ponte fundo × gestora, e `stg_nav_reconciliation`)
+  - intermediate: `int_fund_daily_enriched`, `int_daily_returns`, `int_nav_reconciliation`, `int_registry_current` (+ `int_monthly_return_statistics`, `int_manager_attribution_monthly`)
+  - marts: `fct_fund_daily` (grão: cnpj × subclasse × dia), `fct_fund_monthly_performance` (grão: cnpj × subclasse × mês), `fct_manager_flows_monthly` (grão: gestor × mês), `fct_nav_reconciliation` (grão: cnpj × subclasse × dia), `fct_data_corrections` (grão: chave × versão), `dim_fund` (SCD2), `dim_manager`, `dim_date`; mais `bridge_fund_manager` (grão: cnpj × subclasse × gestor × início), `fct_manager_market_share_monthly` (grão: gestor × tipo de fundo × mês, porque BR-MET-09 é sobre o AUM do tipo) e `fct_source_correction_rate_monthly` (grão: mês, BR-MET-10). Decisões em [SDD §5.5](SDD.md).
 
 ## 7. Métricas de negócio
 Captação líquida (inflow − outflow) por fundo/gestora/classe/mês · AUM total e participação de mercado por gestora · rentabilidade diária/mensal/12m pela cota · rentabilidade em % do CDI · volatilidade anualizada (252 d.u.) · drawdown máximo · nº de cotistas e variação · taxa de correção retroativa da fonte · taxa de divergência da reconciliação. Fórmulas exatas em business_rules.md.
