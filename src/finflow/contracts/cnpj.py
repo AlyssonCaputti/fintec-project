@@ -10,6 +10,9 @@ CNPJ_PATTERN = re.compile(r"[0-9A-Z]{12}[0-9]{2}")
 FIRST_DIGIT_WEIGHTS = (5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2)
 SECOND_DIGIT_WEIGHTS = (6, *FIRST_DIGIT_WEIGHTS)
 CHARACTER_VALUE_OFFSET = ord("0")
+CHECK_DIGIT_MODULUS = 11
+# Resto 0 ou 1 vira dígito 0; os demais viram módulo − resto.
+SMALLEST_SUBTRACTED_REMAINDER = 2
 
 
 def normalize_cnpj(raw_cnpj: str) -> str:
@@ -38,5 +41,5 @@ def _check_digit(characters: str, weights: tuple[int, ...]) -> int:
         (ord(character) - CHARACTER_VALUE_OFFSET) * weight
         for character, weight in zip(characters, weights, strict=True)
     )
-    remainder = weighted_sum % 11
-    return 0 if remainder < 2 else 11 - remainder
+    remainder = weighted_sum % CHECK_DIGIT_MODULUS
+    return 0 if remainder < SMALLEST_SUBTRACTED_REMAINDER else CHECK_DIGIT_MODULUS - remainder
