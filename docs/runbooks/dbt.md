@@ -32,6 +32,8 @@ A build é idempotente: rodar de novo sobre o mesmo export dá marts idênticos 
 
 ## Calendário de dias úteis
 
+A cobertura é de 2000 a 2027. Informe numa data fora dela derruba a build (teste `not_null`), em vez de descartar retornos em silêncio.
+
 `dim_date` vem da seed `dbt/seeds/business_calendar.csv`, gerada das regras de `configs/calendars/national_holidays.yaml`. Ao mudar a config (por exemplo, estender `coverage`):
 
 ```bash
@@ -41,7 +43,9 @@ make dbt-calendar   # regera a seed; o teste unitário falha se ela ficar defasa
 ## Quando falha
 
 - **`No files found that match the pattern`**: o export não tem a tabela; conferir `FINFLOW_EXPORT_DIR` e o contrato do SDD §5.4.1.
-- **`Out of Range Error` / `Overflow`** numa divisão: valor fora da faixa dos inteiros escalados (cota acima de ~10^14 ou retorno acima de ~100x). Erro explícito de propósito; investigar o dado na Silver.
+- **`Out of Range Error` / `Overflow`** numa divisão ou produto: a aritmética decimal usa HUGEINT (até ~1,7×10^38) com razões escaladas por 10^18. Os limites práticos são cota acima de ~10^14 (a cota escalada por 10^12 × 10^18 passa de 10^38), retorno ou % do CDI acima de ~100x e AUM por tipo acima de ~10^16 na participação. Erro explícito de propósito; investigar o dado na Silver.
+- **`not_null` falhou em `is_business_day` ou `business_day_number`**: há informe numa data fora do calendário. A cobertura atual vai até 2027 (`coverage` em `configs/calendars/national_holidays.yaml`); estender e rodar `make dbt-calendar`.
+- **`assert_closed_months_have_period_end_reports` falhou**: mais de 10% das séries ativas de um mês fechado não informaram no último dia útil (BR-MET-08). Série que parou de informar ou arquivo incompleto; o AUM do mês está subestimado. O limite é a variável `maximum_series_without_period_end_share`.
 - **Teste `unique_combination_*` falhou**: o grão do mart se repetiu. Causa comum: versões de cadastro ou de gestora sobrepostas para a mesma série e data.
 - **Teste `assert_reconciliation_*` falhou**: o status gravado pela reconciliação não bate com as flags ou com os valores (BR-REC-07/08); o problema está na etapa de reconciliação, não na Gold.
 - **Sem retornos num mês**: um dia sem informe, feriado fora do calendário ou cota rejeitada na quarentena vira lacuna e o retorno daquele dia não é calculado (BR-MET-01).

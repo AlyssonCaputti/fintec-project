@@ -24,7 +24,7 @@ Opção 3.
 
 ## Trade-offs aceitos
 - **Cópia da Silver em Parquet:** o export duplica dados em disco e só reflete a Silver da última execução. Em troca, a Gold é reconstruível e independe do Delta.
-- **Truncamento em 18 casas:** razão e produto encadeado truncam, e não arredondam, em cada passo; o erro é de ordem 1e-18 por operação. O arredondamento a centavos fica nos marts monetários.
+- **Truncamento em 18 casas (exceção documentada):** a BR-NUM-03 manda arredondar só na apresentação, com ROUND_HALF_EVEN. A Gold respeita isso na apresentação: o macro `round_half_even` arredonda a centavos os marts monetários (o `round` do DuckDB leva o empate para longe de zero, por isso não é usado). Nos intermediários, razão de cotas e produto encadeado truncam em direção a zero nas 18 casas do `DECIMAL(38,18)` porque a divisão exata de decimais não existe no DuckDB sem passar por `DOUBLE`. É uma exceção limitada: erro de ordem 1e-18 por operação, no máximo algumas dezenas de operações por série e mês, conferido nos testes contra o produto exato com tolerância de 1e-15.
 - **Teto de volume:** uma máquina só. O benchmark da Fase 8 mede o teto com números e decide se a Gold migra de volta para o Spark em volume histórico.
 - **Paridade sem a Silver real:** os testes de paridade comparam a Gold com um cálculo independente sobre fixtures; a paridade contra a Silver real só vale depois da reconciliação do contrato na Fase 3.
 

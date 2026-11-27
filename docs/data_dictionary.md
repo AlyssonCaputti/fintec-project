@@ -137,7 +137,7 @@ Grão declarado em `meta.grain` de cada mart e conferido por teste de unicidade 
 |---|---|---|---|
 | `fct_fund_daily` | cnpj × subclass_id × reference_date | cota, PL, fluxos, retorno diário, status de reconciliação, versão do cadastro, nº de gestoras e rastreio (`source_file_sha256`, `source_line_number`) | BR-MET-01, BR-MET-07, BR-SCD-05 |
 | `fct_fund_monthly_performance` | cnpj × subclass_id × reference_month_start | retorno do período, CDI acumulado, % do CDI, volatilidade anualizada, drawdown máximo, captação líquida, PL e cotistas no fim do período, dias divergentes | BR-MET-02..07 |
-| `fct_manager_flows_monthly` | manager_key × reference_month_start | captação líquida e AUM da gestora | BR-MET-07, BR-MET-08 |
+| `fct_manager_flows_monthly` | manager_key × reference_month_start | captação líquida e AUM da gestora (centavos, ROUND_HALF_EVEN) e séries sem informe no fim do período | BR-MET-07, BR-MET-08 |
 | `fct_manager_market_share_monthly` | manager_key × fund_type × reference_month_start | AUM da gestora, AUM do tipo e participação | BR-MET-09 |
 | `fct_nav_reconciliation` | cnpj × subclass_id × reference_date | status, flags e valores usados na identidade do PL | BR-REC-01..08 |
 | `fct_data_corrections` | cnpj × subclass_id × reference_date × new_file_sha256 | campos corrigidos por uma versão de arquivo | BR-CDC-02 |
@@ -146,5 +146,7 @@ Grão declarado em `meta.grain` de cada mart e conferido por teste de unicidade 
 | `bridge_fund_manager` | cnpj × subclass_id × manager_key × valid_from | relação 1:N série × gestora com validade | BR-SCD-05 |
 | `dim_manager` | manager_key | nome e tipo da gestora (nome nulo para PF); `NOT_INFORMED` para série sem gestora | BR-LGPD-01, BR-LGPD-02 |
 | `dim_date` | calendar_date | calendário ANBIMA 2000–2027: dia útil, nº do dia útil, último dia útil do mês, come-cotas | BR-REC-02, BR-REC-03 |
+
+Retorno e drawdown mensais: o pico do drawdown zera a cada mês, e o retorno do primeiro dia útil do mês usa a cota do último dia útil anterior (que está no mês anterior), então o retorno do mês de uma série que começa no meio dele tem um dia a menos.
 
 Convenções: `percent_of_cdi` 1,00 = 100% do CDI e nulo com CDI acumulado ≤ 0; `market_share` 1,00 = 100% do tipo; `net_flow` = captação − resgate; AUM é o PL no último dia com informe do mês, sem a linha de total de classe e com a série dividida em partes iguais quando tem mais de uma gestora.

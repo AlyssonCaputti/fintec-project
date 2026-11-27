@@ -56,6 +56,7 @@ SILVER  Delta tipado e unificado entre layouts
    ├── silver.fund_daily            (versão vigente por chave natural — MERGE)
    ├── silver.fund_daily_changes    (log de correções retroativas: antes/depois)
    ├── silver.fund_registry_scd2    (fundo/classe/subclasse com validade)
+   ├── silver.fund_manager_scd2     (ponte fundo × gestor, 1:N, com validade)
    ├── silver.cdi_daily
    └── silver.quarantine            (rejeitados + motivo)
    │  PySpark
@@ -129,13 +130,16 @@ Cabeçalho desconhecido → CSV inteiro em quarentena (`UNKNOWN_LAYOUT`), pipeli
 | source_layout | string | V1/V2 |
 | record_hash | string | SHA-256 dos campos de negócio (detecta mudança, não define identidade) |
 | valid_from_file | string | sha256 da versão de arquivo que trouxe o valor vigente |
+| source_line_number | INT | linha do CSV da versão vigente (rastreio até a linha, §11) |
+| flag_negative_nav | boolean | `net_asset_value < 0` aceito (BR-VAL-09) |
+| flag_missing_in_latest | boolean | chave ausente na versão mais nova do arquivo (BR-CDC-04) |
 | first_seen_at / last_changed_at | timestamp UTC | |
 | _run_id | string | |
 
-**Chave natural:** `(cnpj, subclass_id, reference_date)`. Partição: `reference_month`.
+**Chave natural:** `(cnpj, subclass_id, reference_date)`. Partição: `reference_month` (texto `AAAA-MM`); no export Parquet a coluna fica só no nome da pasta Hive (`reference_month=2026-10/`), fora do arquivo.
 
 ### 5.3 Cadastro (`silver.fund_registry_scd2`)
-Nível `FUND` (registro_fundo), `CLASS` (registro_classe), `SUBCLASS` (registro_subclasse), `LEGACY` (cad_fi). Atributos rastreados: denominação, situação, tipo/classe, classificação ANBIMA, administrador, gestor, público-alvo, exclusivo, condomínio, tributação. Colunas SCD2: `valid_from`, `valid_to` (`9999-12-31` aberto), `is_current`, `attr_hash`. Hierarquia: `ID_Registro_Fundo` 1:N `ID_Registro_Classe` 1:N `ID_Subclasse`.
+Nível `FUND` (registro_fundo), `CLASS` (registro_classe), `SUBCLASS` (registro_subclasse), `LEGACY` (cad_fi). Atributos rastreados: denominação, situação, tipo/classe, classificação ANBIMA, administrador, público-alvo, exclusivo, condomínio, tributação. O **gestor não fica no SCD2 do cadastro**: o arquivo traz uma linha por fundo × gestor, então a relação 1:N vive em `silver.fund_manager_scd2` (tabela ponte com `manager_key`, `valid_from`, `valid_to`, `is_current`). O export resolve a hierarquia para o par `(cnpj, subclass_id)` do informe (contrato em [SDD §5.4.1](SDD.md)). Colunas SCD2: `valid_from`, `valid_to` (`9999-12-31` aberto), `is_current`, `attr_hash`. Hierarquia: `ID_Registro_Fundo` 1:N `ID_Registro_Classe` 1:N `ID_Subclasse`.
 
 Dados pessoais: `CPF_CNPJ_Gestor` com `Tipo_Pessoa_Gestor = PF` → HMAC-SHA256 com chave em variável de ambiente; nome do gestor PF e `Diretor` não seguem para a Gold (BR-LGPD).
 

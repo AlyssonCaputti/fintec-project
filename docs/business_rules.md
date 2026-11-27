@@ -128,6 +128,8 @@ divergência_rel(t)   = |divergência(t)| / net_asset_value(t−1)
 | BR-MET-09 | Market share de gestora | AUM da gestora / AUM total do tipo de fundo |
 | BR-MET-10 | Taxa de correção da fonte | chaves com mudança / chaves publicadas na competência |
 
+> **Nota (BR-MET-08, fim do período):** "último dia útil do período" é o último dia útil do calendário em mês fechado. No mês em andamento é o último dia útil em que ao menos metade das séries ativas do mês informou (parâmetro `minimum_period_end_reporting_share`). Séries ativas sem informe nesse dia ficam fora do AUM e são contadas (`series_without_period_end_report`); em mês fechado, mais de 10% de séries sem informe (`maximum_series_without_period_end_share`) reprova o teste da Gold. Total de classe ao lado de subclasses não entra na soma.
+
 ## BR-FIX — Fixtures de falha (testes)
 | ID | Regra |
 |---|---|
