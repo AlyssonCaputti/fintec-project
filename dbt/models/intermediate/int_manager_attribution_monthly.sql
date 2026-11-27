@@ -13,7 +13,11 @@ with counted_fund_days as (
         net_asset_value,
         net_flow,
         manager_count,
-        is_period_end_date
+        is_period_end_date,
+        -- Série ativa no mês sem informe no fim do período: fora do AUM, contada à parte.
+        bool_or(is_period_end_date) over (
+            partition by cnpj, subclass_id, reference_month_start
+        ) as has_period_end_report
     from {{ ref('int_fund_daily_enriched') }}
     where not is_aggregate_of_subclasses
 
@@ -31,6 +35,7 @@ registered_attributions as (
         counted_fund_days.net_asset_value,
         counted_fund_days.net_flow,
         counted_fund_days.is_period_end_date,
+        counted_fund_days.has_period_end_report,
         {{ divide_decimal('1', 0, 'counted_fund_days.manager_count', 0) }} as attribution_weight
     from counted_fund_days
     inner join {{ ref('stg_fund_manager') }} as managers
@@ -52,6 +57,7 @@ unassigned_attributions as (
         net_asset_value,
         net_flow,
         is_period_end_date,
+        has_period_end_report,
         cast(1 as decimal(38, 18)) as attribution_weight
     from counted_fund_days
     where manager_count = 0
@@ -67,15 +73,24 @@ attributions as (
 )
 
 select
-    manager_key,
-    fund_type,
-    reference_month_start,
-    count(distinct cnpj || '|' || subclass_id) as fund_series_count,
-    max(reference_date) filter (where is_period_end_date) as period_end_date,
-    cast(sum(net_flow * attribution_weight) as decimal(38, 20)) as net_flow,
+    attributions.manager_key,
+    attributions.fund_type,
+    attributions.reference_month_start,
+    count(distinct attributions.cnpj || '|' || attributions.subclass_id) as fund_series_count,
+    count(distinct attributions.cnpj || '|' || attributions.subclass_id)
+        filter (where not attributions.has_period_end_report) as series_without_period_end_report,
+    max(period_end_dates.period_end_date) as period_end_date,
     cast(
-        coalesce(sum(net_asset_value * attribution_weight) filter (where is_period_end_date), 0)
-        as decimal(38, 20)
+        sum(attributions.net_flow * attributions.attribution_weight) as decimal(38, 20)
+    ) as net_flow,
+    cast(
+        coalesce(
+            sum(attributions.net_asset_value * attributions.attribution_weight)
+                filter (where attributions.is_period_end_date),
+            0
+        ) as decimal(38, 20)
     ) as assets_under_management
 from attributions
-group by manager_key, fund_type, reference_month_start
+left join {{ ref('int_period_end_dates') }} as period_end_dates
+    on attributions.reference_month_start = period_end_dates.reference_month_start
+group by attributions.manager_key, attributions.fund_type, attributions.reference_month_start

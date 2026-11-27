@@ -5,9 +5,13 @@ models:
     description: Calendário de dias úteis ANBIMA (seed gerada de configs/calendars), de 2000 a 2027.
     meta:
       grain: calendar_date
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [calendar_date]
     columns:
       - name: calendar_date
-        tests: [unique, not_null]
+        tests: [not_null]
       - name: is_business_day
         description: Dia que não é fim de semana nem feriado; é o calendário do CDI e do informe.
       - name: business_day_number
@@ -53,9 +57,13 @@ models:
     description: Uma linha por gestora; `NOT_INFORMED` junta as séries sem gestora no cadastro.
     meta:
       grain: manager_key
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [manager_key]
     columns:
       - name: manager_key
-        tests: [unique, not_null]
+        tests: [not_null]
       - name: manager_name
         description: Nome da versão mais recente; nulo para pessoa física (BR-LGPD-02).
 
@@ -126,7 +134,9 @@ models:
                 to: ref('dim_manager')
                 field: manager_key
       - name: assets_under_management
-        description: Soma do PL das séries no fim do período, sem o total de classe (BR-MET-08), em centavos.
+        description: Soma do PL das séries no fim do período, sem o total de classe (BR-MET-08), em centavos (ROUND_HALF_EVEN).
+      - name: series_without_period_end_report
+        description: Séries da gestora ativas no mês e sem informe no fim do período; ficam fora do AUM.
 
   - name: fct_manager_market_share_monthly
     description: Participação da gestora no AUM do tipo de fundo, por mês (BR-MET-09).
@@ -143,6 +153,8 @@ models:
               arguments:
                 to: ref('dim_manager')
                 field: manager_key
+      - name: series_without_period_end_report
+        description: Séries da gestora ativas no mês e sem informe no fim do período; ficam fora do AUM.
       - name: market_share
         description: AUM da gestora / AUM do tipo de fundo, DECIMAL(38,18); 1,00 = 100%.
 
@@ -184,9 +196,13 @@ models:
     description: Taxa de correção retroativa por competência (BR-MET-10).
     meta:
       grain: reference_month_start
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [reference_month_start]
     columns:
       - name: reference_month_start
-        tests: [unique, not_null]
+        tests: [not_null]
       - name: correction_rate
         description: Chaves corrigidas / chaves publicadas, DECIMAL(38,18).
         tests:

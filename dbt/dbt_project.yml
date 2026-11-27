@@ -15,6 +15,11 @@ vars:
   # BR-MET-05: volatilidade só com 21 observações; anualizada por 252 dias úteis.
   minimum_volatility_observations: 21
   business_days_per_year: 252
+  # BR-MET-08: no mês em andamento, o fim do período é o último dia útil em que ao menos esta
+  # fração das séries ativas do mês informou.
+  minimum_period_end_reporting_share: 0.5
+  # Em mês fechado, no máximo esta fração das séries ativas pode ficar sem informe no fim do período.
+  maximum_series_without_period_end_share: 0.10
 
 models:
   finflow:

@@ -8,6 +8,7 @@ import json
 import math
 import shutil
 from collections import Counter, defaultdict
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal, localcontext
 from fractions import Fraction
@@ -24,6 +25,7 @@ from tests.dbt_project.oracle import (
     daily_returns,
     manager_attribution,
     monthly_performance,
+    period_end_rule,
     round_to_cents,
     scaled_to_decimal,
     truncating_divide,
@@ -34,6 +36,7 @@ pytestmark = pytest.mark.dbt
 
 VOLATILITY_RELATIVE_TOLERANCE = 1e-12
 MINIMUM_PASSING_DATA_TESTS = 70
+EXPECTED_MART_COUNT = 11
 
 
 @pytest.fixture(scope="module")
@@ -172,9 +175,11 @@ def test_series_net_flow_matches_br_met_07(
     )
 
 
-def test_manager_flows_and_aum_match_br_met_07_08(built_gold: BuiltGold) -> None:
+def test_manager_flows_and_aum_match_br_met_07_08(
+    built_gold: BuiltGold, calendar: BusinessCalendar
+) -> None:
     tables = built_gold.export.tables
-    attribution = manager_attribution(tables["fund_daily"], tables["fund_manager_scd2"])
+    attribution = manager_attribution(tables["fund_daily"], tables["fund_manager_scd2"], calendar)
     expected: dict[tuple[str, date], dict[str, Decimal]] = defaultdict(
         lambda: {"net_flow": Decimal(0), "aum": Decimal(0)}
     )
@@ -221,9 +226,9 @@ def test_aum_does_not_count_the_class_total_next_to_its_subclasses_br_met_08(
     assert class_total_row == subclass_total == counted_nav
 
 
-def test_market_share_matches_br_met_09(built_gold: BuiltGold) -> None:
+def test_market_share_matches_br_met_09(built_gold: BuiltGold, calendar: BusinessCalendar) -> None:
     tables = built_gold.export.tables
-    attribution = manager_attribution(tables["fund_daily"], tables["fund_manager_scd2"])
+    attribution = manager_attribution(tables["fund_daily"], tables["fund_manager_scd2"], calendar)
     aum_cents = {key: round_to_cents(values["aum"]) for key, values in attribution.items()}
     total_by_type_month: dict[tuple[str, date], Decimal] = defaultdict(Decimal)
     for (_, fund_type, month), aum in aum_cents.items():
@@ -267,6 +272,66 @@ def test_correction_rate_matches_br_met_10(built_gold: BuiltGold) -> None:
         assert corrected == len(corrected_keys[month])
         assert rate == scaled_to_decimal(truncating_divide(corrected * SCALE, published))
     assert any(corrected == 1 for _, _, corrected, _ in rows)
+
+
+def test_period_end_follows_the_documented_rule_br_met_08(
+    built_gold: BuiltGold, calendar: BusinessCalendar
+) -> None:
+    expected = period_end_rule(built_gold.export.tables["fund_daily"], calendar)
+
+    rows = built_gold.query(
+        "select reference_month_start, is_closed_month, period_end_date, active_series_count,"
+        " series_reporting_at_period_end, series_without_period_end_report"
+        " from int_period_end_dates"
+    )
+
+    assert {month: values for month, *values in rows} == {
+        month: [
+            details["is_closed_month"],
+            details["period_end_date"],
+            details["active_series_count"],
+            details["series_reporting_at_period_end"],
+            details["series_without_period_end_report"],
+        ]
+        for month, details in expected.items()
+    }
+    closed_period_ends = {
+        month: details["period_end_date"]
+        for month, details in expected.items()
+        if details["is_closed_month"]
+    }
+    assert closed_period_ends[date(2026, 10, 1)] == date(2026, 10, 30)
+    assert expected[date(2026, 11, 1)]["period_end_date"] == date(2026, 11, 26)
+
+
+def test_series_without_period_end_report_is_counted_br_met_08(
+    built_gold: BuiltGold, calendar: BusinessCalendar
+) -> None:
+    tables = built_gold.export.tables
+    attribution = manager_attribution(tables["fund_daily"], tables["fund_manager_scd2"], calendar)
+    expected: dict[tuple[str, date], int] = defaultdict(int)
+    for (manager_key, _, month), values in attribution.items():
+        expected[(manager_key, month)] += len(values["unreported_series"])
+
+    rows = built_gold.query(
+        "select manager_key, reference_month_start, series_without_period_end_report"
+        " from fct_manager_flows_monthly"
+    )
+
+    assert {(key, month): count for key, month, count in rows} == dict(expected)
+    assert sum(count for *_, count in rows) > 0
+
+
+def test_closed_month_check_fails_with_the_default_threshold_br_met_08(
+    built_gold: BuiltGold,
+) -> None:
+    # A amostra real só cobre metade de outubro; o limite padrão de 10% tem de acusar isso.
+    strict_workspace = replace(built_gold.workspace, dbt_vars=None)
+
+    with pytest.raises(DbtRunError, match="assert_closed_months_have_period_end_reports"):
+        run_dbt(
+            strict_workspace, "test", "--select", "assert_closed_months_have_period_end_reports"
+        )
 
 
 @pytest.mark.parametrize(
@@ -346,7 +411,7 @@ def test_dbt_docs_generate_publishes_the_catalog_with_grain_per_mart(
         for node in manifest["nodes"].values()
         if node["resource_type"] == "model" and node["path"].startswith("marts")
     ]
-    assert len(marts) >= 11
+    assert len(marts) == EXPECTED_MART_COUNT
     assert all(mart["meta"].get("grain") for mart in marts)
     assert {mart["unique_id"] for mart in marts} <= set(catalog["nodes"])
 

@@ -21,6 +21,9 @@ models:
           arguments:
             combination_of_columns: [cnpj, subclass_id, reference_date]
     columns:
+      - name: is_business_day
+        description: Falha alto se a data sai da cobertura do calendário (hoje até 2027).
+        tests: [not_null]
       - name: business_day_number
         description: Número do dia útil no calendário; nulo só se a data está fora da cobertura.
         tests: [not_null]
@@ -72,3 +75,20 @@ models:
       - unique_combination:
           arguments:
             combination_of_columns: [manager_key, fund_type, reference_month_start]
+
+  - name: int_period_end_dates
+    description: >
+      Fim do período de cada mês (BR-MET-08): último dia útil do calendário em mês fechado; no mês
+      em andamento, o último dia útil em que ao menos a fração configurada das séries ativas informou.
+    meta:
+      grain: reference_month_start
+    tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [reference_month_start]
+      - expression_is_true:
+          arguments:
+            expression: period_end_date is not null
+    columns:
+      - name: series_without_period_end_report
+        description: Séries ativas no mês (sem o total de classe) sem informe no fim do período.

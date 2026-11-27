@@ -17,6 +17,11 @@ from tests.fixtures.silver_export.builder import (  # noqa: E402
 )
 from tests.fixtures.silver_export.presets import EXPORT_FAULTS, EXPORT_SEED  # noqa: E402
 
+# A amostra real do informe cobre só a primeira quinzena de outubro: no fim do mês, 10 das 14
+# séries ativas não informam. Com o limite padrão de 10% o teste de BR-MET-08 falha de propósito
+# (há um teste que prova isso); a build das fixtures aceita até 75%.
+FIXTURE_DBT_VARS = {"maximum_series_without_period_end_share": 0.75}
+
 
 @dataclass(frozen=True)
 class BuiltGold:
@@ -46,6 +51,7 @@ def built_gold(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BuiltGold]:
         warehouse_path=root / "warehouse" / "finflow.duckdb",
         target_directory=root / "target",
         log_directory=root / "logs",
+        dbt_vars=FIXTURE_DBT_VARS,
     )
     workspace.warehouse_path.parent.mkdir()
     yield BuiltGold(export, workspace, run_dbt(workspace, "build"))

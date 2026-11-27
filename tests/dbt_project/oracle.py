@@ -3,13 +3,13 @@
 Não usa SQL nem o dbt: partindo das linhas da Silver de fixtures e do `BusinessCalendar`, refaz
 BR-MET-01..10 com `Fraction` e inteiros. As convenções de arredondamento são as documentadas no
 SDD §5.5: razões truncadas em 18 casas, produto encadeado truncado a cada passo, centavos com
-`ROUND_HALF_UP` (empate para longe de zero, como o `round` do DuckDB).
+`ROUND_HALF_EVEN` (BR-NUM-03).
 """
 
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from fractions import Fraction
 from functools import reduce
 from typing import Any
@@ -20,6 +20,7 @@ SCALE = 10**18
 CDI_FACTOR_SCALE = 10**16
 CENTS = Decimal("0.01")
 MINIMUM_VOLATILITY_OBSERVATIONS = 21
+MINIMUM_PERIOD_END_REPORTING_SHARE = Fraction(1, 2)
 BUSINESS_DAYS_PER_YEAR = 252
 NOT_INFORMED = "NOT_INFORMED"
 SeriesKey = tuple[str, str]
@@ -161,14 +162,69 @@ def _max_drawdown(month_rows: list[Row]) -> Decimal | None:
     return scaled_to_decimal(lowest_ratio - SCALE)
 
 
+def period_end_rule(
+    fund_daily_rows: list[Row], calendar: BusinessCalendar
+) -> dict[date, dict[str, Any]]:
+    """Fim do período por mês (BR-MET-08), sem olhar para o SQL.
+
+    Mês fechado (anterior ao último mês com dados): último dia útil do calendário. Mês em
+    andamento: último dia útil em que ao menos metade das séries ativas do mês informou.
+    """
+    aggregates = aggregate_row_keys(fund_daily_rows)
+    series_by_day: dict[date, set[SeriesKey]] = defaultdict(set)
+    for row in fund_daily_rows:
+        if not is_aggregate(row, aggregates):
+            series_by_day[row["reference_date"]].add((row["cnpj"], row["subclass_id"]))
+    days_by_month = _group_days_by_month(series_by_day)
+    latest_month = max(days_by_month)
+    rule: dict[date, dict[str, Any]] = {}
+    for month, days in days_by_month.items():
+        active_series = set().union(*(series_by_day[day] for day in days))
+        if month < latest_month:
+            period_end = calendar.last_business_day_of_month(month.year, month.month)
+        else:
+            qualifying = [
+                day
+                for day in days
+                if calendar.is_business_day(day)
+                and len(series_by_day[day])
+                >= MINIMUM_PERIOD_END_REPORTING_SHARE * len(active_series)
+            ]
+            period_end = max(qualifying) if qualifying else None
+        reporting = series_by_day.get(period_end, set()) if period_end else set()
+        rule[month] = {
+            "is_closed_month": month < latest_month,
+            "period_end_date": period_end,
+            "active_series_count": len(active_series),
+            "series_reporting_at_period_end": len(reporting),
+            "series_without_period_end_report": len(active_series) - len(reporting),
+        }
+    return rule
+
+
+def _group_days_by_month(series_by_day: dict[date, set[SeriesKey]]) -> dict[date, list[date]]:
+    days_by_month: dict[date, list[date]] = defaultdict(list)
+    for day in sorted(series_by_day):
+        days_by_month[month_start(day)].append(day)
+    return dict(days_by_month)
+
+
 def manager_attribution(
-    fund_daily_rows: list[Row], manager_rows: list[Row]
-) -> dict[tuple[str, str, date], dict[str, Decimal]]:
+    fund_daily_rows: list[Row], manager_rows: list[Row], calendar: BusinessCalendar
+) -> dict[tuple[str, str, date], dict[str, Any]]:
     """Net flow e AUM por (gestora, tipo, mês) antes do arredondamento a centavos."""
     aggregates = aggregate_row_keys(fund_daily_rows)
-    period_end_by_month = _latest_day_by_month(fund_daily_rows)
-    totals: dict[tuple[str, str, date], dict[str, Decimal]] = defaultdict(
-        lambda: {"net_flow": Decimal(0), "aum": Decimal(0)}
+    period_end_by_month = {
+        month: details["period_end_date"]
+        for month, details in period_end_rule(fund_daily_rows, calendar).items()
+    }
+    reported_at_period_end = {
+        (row["cnpj"], row["subclass_id"], month_start(row["reference_date"]))
+        for row in fund_daily_rows
+        if row["reference_date"] == period_end_by_month[month_start(row["reference_date"])]
+    }
+    totals: dict[tuple[str, str, date], dict[str, Any]] = defaultdict(
+        lambda: {"net_flow": Decimal(0), "aum": Decimal(0), "unreported_series": set()}
     )
     with localcontext() as context:
         context.prec = 60
@@ -181,6 +237,8 @@ def manager_attribution(
             is_period_end = row["reference_date"] == period_end_by_month[month]
             for manager_key in managers or [NOT_INFORMED]:
                 bucket = totals[(manager_key, row["fund_type"], month)]
+                if (row["cnpj"], row["subclass_id"], month) not in reported_at_period_end:
+                    bucket["unreported_series"].add((row["cnpj"], row["subclass_id"]))
                 bucket["net_flow"] += (row["inflow"] - row["outflow"]) * weight
                 if is_period_end:
                     bucket["aum"] += row["net_asset_value"] * weight
@@ -195,7 +253,7 @@ def _attribution_weight(manager_count: int) -> Decimal:
 
 
 def round_to_cents(value: Decimal) -> Decimal:
-    return value.quantize(CENTS, rounding=ROUND_HALF_UP)
+    return value.quantize(CENTS, rounding=ROUND_HALF_EVEN)
 
 
 def _managers_on(row: Row, manager_rows: list[Row]) -> list[str]:
@@ -205,14 +263,6 @@ def _managers_on(row: Row, manager_rows: list[Row]) -> list[str]:
         if (manager["cnpj"], manager["subclass_id"]) == (row["cnpj"], row["subclass_id"])
         and manager["valid_from"] <= row["reference_date"] <= manager["valid_to"]
     ]
-
-
-def _latest_day_by_month(fund_daily_rows: list[Row]) -> dict[date, date]:
-    latest: dict[date, date] = {}
-    for row in fund_daily_rows:
-        month = month_start(row["reference_date"])
-        latest[month] = max(latest.get(month, row["reference_date"]), row["reference_date"])
-    return latest
 
 
 def _is_comparable(

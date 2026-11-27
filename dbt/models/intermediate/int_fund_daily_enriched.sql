@@ -15,6 +15,15 @@ business_calendar as (
 
 ),
 
+period_end_dates as (
+
+    select
+        reference_month_start,
+        period_end_date
+    from {{ ref('int_period_end_dates') }}
+
+),
+
 registry_versions as (
 
     select
@@ -49,12 +58,15 @@ fund_daily_with_context as (
         fund_daily.*,
         business_calendar.is_business_day,
         business_calendar.business_day_number,
+        period_end_dates.period_end_date,
         registry_versions.valid_from as registry_valid_from,
         coalesce(fund_daily.fund_type, registry_versions.fund_type, 'NOT_CLASSIFIED') as resolved_fund_type,
         coalesce(managers_per_fund_day.manager_count, 0) as manager_count
     from fund_daily
     left join business_calendar
         on fund_daily.reference_date = business_calendar.calendar_date
+    left join period_end_dates
+        on fund_daily.reference_month_start = period_end_dates.reference_month_start
     left join registry_versions
         on fund_daily.cnpj = registry_versions.cnpj
         and fund_daily.subclass_id = registry_versions.subclass_id
@@ -71,12 +83,9 @@ flagged_fund_daily as (
     select
         *,
         -- A linha de total da classe repete as subclasses: fora de AUM e fluxo (BR-MET-08).
-        subclass_id = ''
-            and bool_or(subclass_id <> '') over (partition by cnpj, reference_date)
-            as is_aggregate_of_subclasses,
-        -- Último dia com informe no mês: o dia útil final, ou o mais recente se o mês não fechou.
-        reference_date = max(reference_date) over (partition by reference_month_start)
-            as is_period_end_date
+        {{ is_aggregate_of_subclasses_expression() }} as is_aggregate_of_subclasses,
+        -- Fim do período definido em int_period_end_dates (BR-MET-08).
+        coalesce(reference_date = period_end_date, false) as is_period_end_date
     from fund_daily_with_context
 
 )

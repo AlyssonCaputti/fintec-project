@@ -55,6 +55,7 @@ select
     is_holiday,
     is_business_day,
     business_day_number,
+    last_business_day_of_month,
     coalesce(calendar_date = last_business_day_of_month, false) as is_last_business_day_of_month,
     -- Come-cotas: último dia útil de maio e de novembro (BR-REC-02).
     coalesce(

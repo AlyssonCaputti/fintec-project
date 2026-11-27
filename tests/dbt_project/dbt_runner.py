@@ -1,5 +1,6 @@
 """Roda o dbt como um processo, com projeto, export e warehouse apontados para pastas de teste."""
 
+import json
 import os
 import subprocess  # noqa: S404 - o único alvo é o interpretador atual rodando o dbt
 import sys
@@ -24,6 +25,7 @@ class DbtWorkspace:
     warehouse_path: Path
     target_directory: Path
     log_directory: Path
+    dbt_vars: dict[str, float] | None = None
 
     def environment(self) -> dict[str, str]:
         return {
@@ -50,6 +52,8 @@ def run_dbt(workspace: DbtWorkspace, *arguments: str) -> str:
         "--log-path",
         str(workspace.log_directory),
     ]
+    if workspace.dbt_vars:
+        command.extend(["--vars", json.dumps(workspace.dbt_vars)])
     completed = subprocess.run(  # noqa: S603 - argumentos fixos montados aqui
         command,
         env=workspace.environment(),
