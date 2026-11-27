@@ -1,11 +1,13 @@
 """Layouts do informe diário da CVM, identificados pelo cabeçalho exato (BR-LAY-01)."""
 
+import re
 from enum import StrEnum
 
 from finflow.common.errors import UnknownLayoutError
 
 SOURCE_ENCODING = "latin-1"
 SOURCE_DELIMITER = ";"
+MONTHLY_MEMBER_PATTERN = re.compile(r"inf_diario_fi_(\d{4})(\d{2})\.csv$", re.IGNORECASE)
 
 
 class FundDailyLayout(StrEnum):
@@ -56,3 +58,12 @@ def cnpj_column(layout: FundDailyLayout) -> str:
 
 def subclass_column(layout: FundDailyLayout) -> str | None:
     return "ID_SUBCLASSE" if layout is FundDailyLayout.V2_CLASS else None
+
+
+def competence_of_member(member_name: str, fallback_competence: str) -> str:
+    """O ZIP anual traz um CSV por mês; cada um vai para a partição do seu mês."""
+    match = MONTHLY_MEMBER_PATTERN.search(member_name)
+    if match is None:
+        return fallback_competence
+    year, month = match.groups()
+    return f"{year}-{month}"

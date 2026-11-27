@@ -5,7 +5,6 @@ em streaming, uma linha por vez, e o Spark lê o resultado como texto puro (ADR-
 """
 
 import io
-import re
 import shutil
 import zipfile
 import zlib
@@ -19,7 +18,12 @@ from finflow.common.errors import (
     InsufficientDiskSpaceError,
     UnknownLayoutError,
 )
-from finflow.contracts.fund_daily_layouts import SOURCE_ENCODING, FundDailyLayout, detect_layout
+from finflow.contracts.fund_daily_layouts import (
+    SOURCE_ENCODING,
+    FundDailyLayout,
+    competence_of_member,
+    detect_layout,
+)
 
 CSV_SUFFIX = ".csv"
 STAGING_ENCODING = "utf-8"
@@ -28,7 +32,6 @@ STAGING_LINE_SEPARATOR = "\n"
 STAGING_FIELD_SEPARATOR = "\t"
 # O cabeçalho é a linha 1; o número guardado é a linha física no CSV, para achar o original.
 FIRST_DATA_LINE_NUMBER = 2
-MONTHLY_MEMBER_PATTERN = re.compile(r"inf_diario_fi_(\d{4})(\d{2})\.csv$", re.IGNORECASE)
 ARCHIVE_READ_ERRORS = (zipfile.BadZipFile, zlib.error, EOFError)
 # A staging acrescenta número da linha e tab a cada linha (~6% em linhas de ~100 bytes).
 STAGING_SIZE_OVERHEAD_RATIO = 1.15
@@ -65,15 +68,6 @@ class StagedArchive:
     staged_csvs: tuple[StagedCsv, ...]
     quarantined_csvs: tuple[QuarantinedCsv, ...]
     ignored_members: tuple[str, ...]
-
-
-def competence_of_member(member_name: str, fallback_competence: str) -> str:
-    """O ZIP anual traz um CSV por mês; cada um vai para a partição do seu mês."""
-    match = MONTHLY_MEMBER_PATTERN.search(member_name)
-    if match is None:
-        return fallback_competence
-    year, month = match.groups()
-    return f"{year}-{month}"
 
 
 def stage_archive(

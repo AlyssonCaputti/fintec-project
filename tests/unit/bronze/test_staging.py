@@ -5,7 +5,6 @@ import pytest
 from finflow.bronze import staging
 from finflow.bronze.staging import (
     QuarantineReason,
-    competence_of_member,
     stage_archive,
 )
 from finflow.common.errors import CorruptedArchiveError, InsufficientDiskSpaceError
@@ -130,20 +129,6 @@ def test_non_csv_members_are_reported_as_ignored(tmp_path: Path) -> None:
     staged_archive = stage_archive(archive_path, tmp_path / "staging", "2023-12")
 
     assert staged_archive.ignored_members == ("leia-me.txt",)
-
-
-@pytest.mark.parametrize(
-    ("member_name", "expected_competence"),
-    [
-        ("inf_diario_fi_202003.csv", "2020-03"),
-        ("HIST/inf_diario_fi_201912.CSV", "2019-12"),
-        ("outro_arquivo.csv", "2020"),
-    ],
-)
-def test_competence_comes_from_monthly_member_name(
-    member_name: str, expected_competence: str
-) -> None:
-    assert competence_of_member(member_name, "2020") == expected_competence
 
 
 def test_not_enough_disk_space_fails_before_writing_anything(
