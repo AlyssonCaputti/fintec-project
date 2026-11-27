@@ -86,7 +86,7 @@ setup-dbt:
 	$(PYTHON) -m pip install -e . --no-deps
 
 lock-dbt:
-	$(PYTHON) -m piptools compile --extra dev --extra dbt --strip-extras --generate-hashes 		--allow-unsafe --output-file $(DBT_LOCK_FILE) pyproject.toml
+	$(PYTHON) -m piptools compile --extra dev --extra dbt --strip-extras --generate-hashes \n		--allow-unsafe --output-file $(DBT_LOCK_FILE) pyproject.toml
 
 test-dbt:
 	$(PYTHON) -m pytest -m dbt $(ARGS)
