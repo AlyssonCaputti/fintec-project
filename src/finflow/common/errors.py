@@ -141,3 +141,7 @@ class StepLockNotHeldError(RuntimeError):
         super().__init__(f"{operation} exige a trava de {step_name}, que não está com o processo")
         self.step_name = step_name
         self.operation = operation
+
+
+class InvalidLastModifiedError(FinFlowError):
+    """Last-Modified registrado que não é uma data HTTP; sem ele não há precedência (BR-CDC-03)."""
