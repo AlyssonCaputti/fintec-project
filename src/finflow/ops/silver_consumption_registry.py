@@ -15,7 +15,11 @@ from finflow.ops.source_file_registry import SCHEMA_STATEMENTS as SOURCE_FILE_SC
 
 @dataclass(frozen=True)
 class IngestedCsv:
-    """Um CSV com INGESTED na Bronze e o Last-Modified da versão de arquivo que o trouxe."""
+    """Um CSV com INGESTED na Bronze e a chegada da versão de arquivo que o trouxe.
+
+    arrival_order é o check_id do primeiro DOWNLOADED do sha256: um fato gravado pela extração,
+    que não muda depois e cresce com a ordem em que as versões foram baixadas.
+    """
 
     source: str
     competence: str
@@ -23,6 +27,7 @@ class IngestedCsv:
     csv_member: str
     layout: str
     rows_written: int
+    arrival_order: int
     last_modified: str | None
 
 
@@ -64,18 +69,20 @@ SCHEMA_STATEMENTS = (
     """,
 )
 
-# O Last-Modified vem do primeiro DOWNLOADED do sha256, o mesmo que a Bronze gravou em
+# Chegada e Last-Modified vêm do primeiro DOWNLOADED do sha256, o mesmo que a Bronze gravou em
 # _source_last_modified; verificações SKIPPED_UNCHANGED depois não mudam o conteúdo.
 SELECT_INGESTED_CSVS = """
     SELECT ingested.source, ingested.competence, ingested.source_file_sha256,
            ingested.csv_member, ingested.layout, ingested.rows_written,
-           (SELECT downloaded.last_modified
-              FROM source_files AS downloaded
-             WHERE downloaded.sha256 = ingested.source_file_sha256
-               AND downloaded.status = 'DOWNLOADED'
-             ORDER BY downloaded.check_id
-             LIMIT 1)
+           first_download.check_id, first_download.last_modified
       FROM bronze_ingestions AS ingested
+      JOIN source_files AS first_download
+        ON first_download.check_id = (
+               SELECT MIN(downloaded.check_id)
+                 FROM source_files AS downloaded
+                WHERE downloaded.sha256 = ingested.source_file_sha256
+                  AND downloaded.status = 'DOWNLOADED'
+           )
      WHERE ingested.status = 'INGESTED'
        AND ingested.source IN ({source_placeholders})
      ORDER BY ingested.ingestion_id

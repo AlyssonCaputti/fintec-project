@@ -10,9 +10,6 @@ from finflow.common.errors import InvalidLastModifiedError
 from finflow.contracts.fund_daily_layouts import competence_of_member
 from finflow.ops.silver_consumption_registry import IngestedCsv
 
-# Versão sem Last-Modified fica atrás de todas as que têm, e o sha256 desempata entre elas.
-UNKNOWN_PUBLICATION = datetime.min.replace(tzinfo=UTC)
-
 
 @dataclass(frozen=True)
 class CsvVersion:
@@ -21,6 +18,7 @@ class CsvVersion:
     bronze_partition: str
     layout: str
     rows_in_bronze: int
+    arrival_order: int
     published_at: datetime | None
 
     @property
@@ -34,10 +32,13 @@ class CsvVersion:
             return None
         return self.published_at.astimezone(BRAZIL_TIMEZONE).date()
 
-    @property
-    def precedence_key(self) -> tuple[datetime, str]:
-        """BR-CDC-03: maior Last-Modified vence; empate vai para o maior sha256."""
-        return (self.published_at or UNKNOWN_PUBLICATION, self.source_file_sha256)
+
+@dataclass(frozen=True)
+class LastModifiedRegression:
+    """Versão que chegou depois com Last-Modified anterior ao de uma que chegou antes."""
+
+    earlier_arrival: CsvVersion
+    later_arrival: CsvVersion
 
 
 def build_csv_versions(ingested_csvs: Sequence[IngestedCsv]) -> list[CsvVersion]:
@@ -49,6 +50,7 @@ def build_csv_versions(ingested_csvs: Sequence[IngestedCsv]) -> list[CsvVersion]
             bronze_partition=competence_of_member(ingested_csv.csv_member, ingested_csv.competence),
             layout=ingested_csv.layout,
             rows_in_bronze=ingested_csv.rows_written,
+            arrival_order=ingested_csv.arrival_order,
             published_at=parse_last_modified(ingested_csv.last_modified),
         )
         for ingested_csv in ingested_csvs
@@ -72,8 +74,22 @@ def parse_last_modified(last_modified: str | None) -> datetime | None:
 
 
 def order_by_precedence(versions: Collection[CsvVersion]) -> list[CsvVersion]:
-    """Da mais antiga para a vigente; o resultado não depende da ordem de entrada."""
-    return sorted(versions, key=lambda version: version.precedence_key)
+    """BR-CDC-03: da primeira a chegar para a vigente, pela ordem gravada na extração.
+
+    O Last-Modified tem resolução de segundo e é o servidor que decide; a chegada é um fato
+    nosso, imutável, e uma versão antiga não tem como ser baixada depois de uma mais nova.
+    """
+    return sorted(versions, key=lambda version: version.arrival_order)
+
+
+def last_modified_regressions(versions: Collection[CsvVersion]) -> list[LastModifiedRegression]:
+    """Pares consecutivos na ordem de chegada em que o Last-Modified andou para trás."""
+    ordered_versions = order_by_precedence(versions)
+    return [
+        LastModifiedRegression(earlier, later)
+        for earlier, later in zip(ordered_versions, ordered_versions[1:], strict=False)
+        if earlier.published_at and later.published_at and later.published_at < earlier.published_at
+    ]
 
 
 def affected_partitions(

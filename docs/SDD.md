@@ -179,7 +179,7 @@ Como Bronze guarda as colunas de origem de layouts diferentes, a tabela tem a **
 ### 5.4 Silver e quarentena
 
 Esquemas na SPEC §5.2–5.4. Decisões de design:
-- `fund_daily`: MERGE por `(cnpj, subclass_id, reference_date)`; vence a versão com maior `_source_last_modified` (desempate sha256); `record_hash` só detecta mudança.
+- `fund_daily`: MERGE por `(cnpj, subclass_id, reference_date)`; vence a versão que chegou por último, pelo `check_id` do primeiro `DOWNLOADED` do sha256 em `source_files` (BR-CDC-03). O `Last-Modified` tem resolução de segundo e é decidido pelo servidor; ele só é conferido, com WARNING quando regride em relação à chegada. `record_hash` só detecta mudança.
 - `fund_daily_changes`: append de `(chave, campo, valor_anterior, valor_novo, sha256_anterior, sha256_novo, _run_id)`.
 - `quarantine`: append, uma linha por registro rejeitado com `rejection_code` e `rule_id`; reprocessar a mesma versão não duplica (chave `(_source_file_sha256, _csv_member, _line_number)`).
 - Recalcular só as competências presentes nas versões novas (BR-CDC-06).

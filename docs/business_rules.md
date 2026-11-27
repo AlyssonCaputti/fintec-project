@@ -71,7 +71,7 @@ Nada é descartado silenciosamente: rejeitado → `silver.quarantine` com códig
 |---|---|
 | BR-CDC-01 | `silver.fund_daily` guarda a versão vigente por chave natural via MERGE. Nunca append cego após a Bronze. |
 | BR-CDC-02 | Nova versão de arquivo com `record_hash` diferente para uma chave existente → UPDATE do vigente + linha em `fund_daily_changes` (valores antigos, novos, campos alterados, arquivo de origem). Hash igual → nada muda. |
-| BR-CDC-03 | Precedência entre versões: maior `_source_last_modified`, desempate pelo sha256 lexicográfico. O resultado não depende da ordem de processamento. |
+| BR-CDC-03 | Precedência entre versões: ordem de chegada gravada na extração (`check_id` do primeiro `DOWNLOADED` do sha256 em `source_files`); a que chegou por último vence. O `Last-Modified` só é conferido: se ele anda para trás em relação à chegada, vai um alerta (WARNING) para o log e a ordem de chegada continua valendo. O resultado não depende da ordem de processamento. |
 | BR-CDC-04 | Chave que some de uma versão mais nova do mesmo arquivo NÃO é apagada; recebe `flag_missing_in_latest` e entra no relatório (a CVM pode estar removendo um envio). |
 | BR-CDC-05 | Reprocessar o mesmo arquivo, lote ou intervalo não altera contagens, valores nem o log de mudanças (provado por teste). |
 | BR-CDC-06 | Partições afetadas = competências presentes nas versões novas; somente elas são recalculadas a jusante. |

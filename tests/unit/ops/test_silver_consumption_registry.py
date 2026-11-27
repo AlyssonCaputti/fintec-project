@@ -110,9 +110,28 @@ def test_only_ingested_csvs_are_offered_to_the_silver(
             csv_member="inf_diario_fi_202312.csv",
             layout="V2_CLASS",
             rows_written=7,
+            arrival_order=1,
             last_modified=FIRST_LAST_MODIFIED,
         )
     ]
+
+
+def test_arrival_order_follows_the_first_download_of_each_version(
+    registry: SilverConsumptionRegistry, database_path: Path
+) -> None:
+    """BR-CDC-03: a ordem de chegada é o check_id do primeiro DOWNLOADED, gravado na extração."""
+    record_download(database_path, "unrelated", source="cdi_daily_rate")
+    older = record_download(database_path, "aaa")
+    newer = record_download(database_path, "bbb")
+    record_ingestion(database_path, newer, "inf_diario_fi_202312.csv")
+    record_ingestion(database_path, older, "inf_diario_fi_202312.csv")
+
+    arrival_by_sha256 = {
+        ingested.source_file_sha256: ingested.arrival_order
+        for ingested in registry.ingested_csvs(FUND_DAILY_SOURCES)
+    }
+
+    assert arrival_by_sha256 == {"aaa": 2, "bbb": 3}
 
 
 def test_last_modified_comes_from_the_first_download_of_the_version(

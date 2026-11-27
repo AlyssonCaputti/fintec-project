@@ -9,6 +9,7 @@ from finflow.silver.fund_daily.versions import (
     affected_partitions,
     all_partitions,
     build_csv_versions,
+    last_modified_regressions,
     order_by_precedence,
     parse_last_modified,
     versions_of_partition,
@@ -28,12 +29,20 @@ def ingested(
         csv_member=csv_member,
         layout="V2_CLASS",
         rows_written=10,
+        arrival_order=1,
         last_modified=last_modified,
     )
 
 
-def version(sha256: str, published_at: datetime | None, partition: str = "2023-12") -> CsvVersion:
-    return CsvVersion(sha256, f"inf_{partition}.csv", partition, "V2_CLASS", 10, published_at)
+def version(
+    sha256: str,
+    published_at: datetime | None,
+    partition: str = "2023-12",
+    arrival_order: int = 1,
+) -> CsvVersion:
+    return CsvVersion(
+        sha256, f"inf_{partition}.csv", partition, "V2_CLASS", 10, arrival_order, published_at
+    )
 
 
 def test_last_modified_http_date_becomes_utc_instant() -> None:
@@ -66,26 +75,36 @@ def test_file_date_follows_the_brazilian_calendar() -> None:
     assert late_night.file_date == date(2024, 11, 30)
 
 
-def test_newer_last_modified_wins_br_cdc_03() -> None:
-    older = version("fff", datetime(2024, 11, 1, tzinfo=UTC))
-    newer = version("000", datetime(2024, 11, 2, tzinfo=UTC))
+def test_later_arrival_wins_br_cdc_03() -> None:
+    first = version("fff", datetime(2024, 11, 1, tzinfo=UTC), arrival_order=4)
+    second = version("000", datetime(2024, 11, 2, tzinfo=UTC), arrival_order=9)
 
-    assert order_by_precedence([newer, older]) == [older, newer]
+    assert order_by_precedence([second, first]) == [first, second]
 
 
-def test_same_last_modified_is_decided_by_larger_sha256_br_cdc_03() -> None:
+def test_same_last_modified_is_decided_by_arrival_not_by_hash_br_cdc_03() -> None:
     published_at = datetime(2024, 11, 1, tzinfo=UTC)
-    smaller_hash = version("aaa", published_at)
-    larger_hash = version("bbb", published_at)
+    first = version("bbb", published_at, arrival_order=1)
+    second = version("aaa", published_at, arrival_order=2)
 
-    assert order_by_precedence([larger_hash, smaller_hash])[-1] == larger_hash
+    assert order_by_precedence([second, first])[-1] == second
+    assert last_modified_regressions([first, second]) == []
 
 
-def test_version_without_last_modified_loses_to_any_dated_version() -> None:
-    undated = version("fff", None)
-    dated = version("000", datetime(2001, 1, 1, tzinfo=UTC))
+def test_regressed_last_modified_keeps_arrival_order_and_is_reported_br_cdc_03() -> None:
+    first = version("aaa", datetime(2024, 11, 2, tzinfo=UTC), arrival_order=1)
+    second = version("bbb", datetime(2024, 11, 1, tzinfo=UTC), arrival_order=2)
 
-    assert order_by_precedence([dated, undated]) == [undated, dated]
+    assert order_by_precedence([second, first]) == [first, second]
+    (regression,) = last_modified_regressions([second, first])
+    assert (regression.earlier_arrival, regression.later_arrival) == (first, second)
+
+
+def test_version_without_last_modified_is_not_a_regression() -> None:
+    dated = version("aaa", datetime(2024, 11, 2, tzinfo=UTC), arrival_order=1)
+    undated = version("bbb", None, arrival_order=2)
+
+    assert last_modified_regressions([dated, undated]) == []
 
 
 def test_only_partitions_with_unconsumed_csvs_are_affected_br_cdc_06() -> None:
@@ -97,8 +116,8 @@ def test_only_partitions_with_unconsumed_csvs_are_affected_br_cdc_06() -> None:
 
 
 def test_versions_of_partition_come_in_precedence_order() -> None:
-    newer = version("aaa", datetime(2024, 11, 2, tzinfo=UTC))
-    older = version("bbb", datetime(2024, 11, 1, tzinfo=UTC))
-    other_month = version("ccc", None, partition="2023-11")
+    newer = version("aaa", None, arrival_order=2)
+    older = version("bbb", None, arrival_order=1)
+    other_month = version("ccc", None, partition="2023-11", arrival_order=3)
 
     assert versions_of_partition([newer, other_month, older], "2023-12") == [older, newer]
