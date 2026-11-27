@@ -61,7 +61,7 @@
 |---|---|---|---|
 | `finflow.common` | Configuração, logs JSON, relógio, erros de domínio, ponto de entrada das CLIs | `load_settings`, `load_holiday_calendar_config` (regras de feriados de `configs/calendars/`), `get_run_logger`, `Clock`, `FinFlowError` e derivados, `run_cli_step`, `ExitCode`, `RunStatus` | 1 |
 | `finflow.contracts` | Layouts das fontes e regras de chave (sem I/O) | `fund_daily_layouts` (`detect_layout`, `LAYOUT_COLUMNS`, `competence_of_member`), `cnpj` (`normalize_cnpj`, `has_valid_check_digits`), `registry_layouts` (`detect_registry_layout`, `RegistryLayout`, `REGISTRY_LAYOUTS`), `cdi` (`parse_cdi_series`, `daily_factor_from_rate`, `CdiDailyRate`), `business_calendar` (`BusinessCalendar`, `easter_sunday`, `expand_holiday_dates`) | 1–4 |
-| `finflow.ops` | Banco de controle (tabelas e consultas) e trava de execução única | `SourceFileRegistry`, `BronzeIngestionRegistry`, `StepLock`, `PipelineRunRegistry`, `run_exclusively`, `MetricsRecorder` | 1–7 |
+| `finflow.ops` | Banco de controle (tabelas e consultas) e trava de execução única | `SourceFileRegistry`, `BronzeIngestionRegistry`, `SilverConsumptionRegistry`, `StepLock`, `PipelineRunRegistry`, `run_exclusively`, `MetricsRecorder` | 1–7 |
 | `finflow.extract` | Planejamento e download incremental | `plan_extraction`, `SourceExtractor`, CLI | 1 |
 | `finflow.profiling` | Perfil de arquivos reais (diagnóstico, fora do caminho crítico) | informe diário: `profile_archive`, `render_report`; cadastro: `profile_registry_file`, `check_hierarchy`, `iter_latest_snapshots`, `render_registry_report`; CDI: `profile_cdi_files`, `iter_cdi_files`, `render_cdi_report`; CLI | 1 |
 | `finflow.spark` | Criação da SparkSession a partir da config | `build_spark_session` | 2 |
@@ -133,6 +133,7 @@ As três tabelas (`source_files`, `bronze_ingestions`, `pipeline_runs`) têm tri
 |---|---|---|---|
 | `source_files` *(existe)* | uma verificação de arquivo | run_id, source, competence, url, status, sha256, etag, last_modified, size_bytes, landing_path, error_message, checked_at | sha256 do conteúdo |
 | `bronze_ingestions` | uma tentativa de ingerir um CSV de uma versão de arquivo | run_id, source, competence, source_file_sha256, csv_member, layout, status {INGESTED, QUARANTINED_UNKNOWN_LAYOUT, FAILED}, rows_read, rows_written, error_message, started_at, finished_at | `(source_file_sha256, csv_member)` com status INGESTED — índice único parcial |
+| `silver_consumptions` | um CSV da Bronze incorporado por uma entidade da Silver numa execução | run_id, entity, source_file_sha256, csv_member, bronze_partition, consumed_at | nenhuma: reexecução e rebuild registram de novo; o conjunto consumido é o `DISTINCT (entity, source_file_sha256, csv_member)` |
 | `pipeline_runs` *(existe)* | um evento de uma execução (`run_started` ou `run_finished`) | run_id, pipeline, event, status {RUNNING, SUCCEEDED, PARTIAL, FAILED}, trigger {manual, schedule, backfill} e parameters (JSON) no início, recorded_at | `(run_id, event)` — índice único |
 | `pipeline_metrics` | uma métrica de uma etapa de uma execução | run_id, step, metric_name, metric_value, recorded_at | `(run_id, step, metric_name)` |
 
