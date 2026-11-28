@@ -12,6 +12,7 @@ from finflow.silver.fund_daily.versions import (
     last_modified_regressions,
     order_by_precedence,
     parse_last_modified,
+    select_partitions,
     versions_of_partition,
 )
 
@@ -121,3 +122,16 @@ def test_versions_of_partition_come_in_precedence_order() -> None:
     other_month = version("ccc", None, partition="2023-11", arrival_order=3)
 
     assert versions_of_partition([newer, other_month, older], "2023-12") == [older, newer]
+
+
+def test_full_rebuild_selects_every_partition_br_cdc_06() -> None:
+    consumed = version("aaa", None, partition="2023-11")
+    new = version("bbb", None, partition="2023-12")
+
+    assert select_partitions([consumed, new], {consumed.member_key}, full_rebuild=False) == [
+        "2023-12"
+    ]
+    assert select_partitions([consumed, new], {consumed.member_key}, full_rebuild=True) == [
+        "2023-11",
+        "2023-12",
+    ]

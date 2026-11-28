@@ -10,6 +10,9 @@ from finflow.common.errors import InvalidLastModifiedError
 from finflow.contracts.fund_daily_layouts import competence_of_member
 from finflow.ops.silver_consumption_registry import IngestedCsv
 
+# Mesmos nomes do catálogo da extração; a Silver conversa com ela só pelo banco de controle.
+FUND_DAILY_REPORT_SOURCES = ("fund_daily_report", "fund_daily_report_history")
+
 
 @dataclass(frozen=True)
 class CsvVersion:
@@ -107,6 +110,17 @@ def affected_partitions(
 
 def all_partitions(versions: Collection[CsvVersion]) -> list[str]:
     return sorted({version.bronze_partition for version in versions})
+
+
+def select_partitions(
+    versions: Collection[CsvVersion],
+    consumed_members: Collection[tuple[str, str]],
+    full_rebuild: bool,
+) -> list[str]:
+    """Competências da execução: as afetadas ou, no rebuild, todas as da Bronze."""
+    if full_rebuild:
+        return all_partitions(versions)
+    return affected_partitions(versions, consumed_members)
 
 
 def versions_of_partition(versions: Collection[CsvVersion], partition: str) -> list[CsvVersion]:

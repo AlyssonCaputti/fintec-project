@@ -53,6 +53,7 @@ def publish_archive(
     archive_content: bytes,
     competence: str,
     source: str = "fund_daily_report",
+    last_modified: str = FIXTURE_LAST_MODIFIED,
 ) -> str:
     """Simula a extração: grava o ZIP na landing e registra o DOWNLOADED."""
     sha256 = hashlib.sha256(archive_content).hexdigest()
@@ -68,7 +69,7 @@ def publish_archive(
             status=FileCheckStatus.DOWNLOADED,
             checked_at=FIXTURE_CHECKED_AT,
             sha256=sha256,
-            last_modified=FIXTURE_LAST_MODIFIED,
+            last_modified=last_modified,
             landing_path=landing_path,
         )
     )

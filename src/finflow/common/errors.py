@@ -145,3 +145,11 @@ class StepLockNotHeldError(RuntimeError):
 
 class InvalidLastModifiedError(FinFlowError):
     """Last-Modified registrado que não é uma data HTTP; sem ele não há precedência (BR-CDC-03)."""
+
+
+class SilverWriteError(FinFlowError):
+    """A escrita de uma competência na Silver falhou; os CSVs dela não contam como consumidos."""
+
+
+class SilverBalanceError(FinFlowError):
+    """Linhas da Bronze ≠ vigentes + substituídas + quarentena numa competência (BR-RUN-05)."""
