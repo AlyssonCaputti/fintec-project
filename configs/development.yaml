@@ -20,6 +20,8 @@ spark:
     spark.driver.host: 127.0.0.1
     spark.sql.shuffle.partitions: "2"
     spark.sql.session.timeZone: UTC
+    # A Silver valida o texto antes de converter e conta com nulo (não exceção) em make_date.
+    spark.sql.ansi.enabled: "false"
     spark.ui.enabled: "false"
     spark.ui.showConsoleProgress: "false"
     # Com as 50 partições padrão, ler o log do Delta custava minutos em uma tabela de 3 linhas.
