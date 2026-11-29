@@ -20,7 +20,7 @@ endif
 SPARK_RUN := $(SPARK_SHELL) scripts/spark/run.sh
 
 .PHONY: setup lock lint format test security extract profile freshness clean
-.PHONY: setup-spark lock-spark test-spark bronze
+.PHONY: setup-spark lock-spark test-spark bronze silver
 
 setup:
 	$(BOOTSTRAP_PYTHON) -m venv .venv
@@ -69,6 +69,9 @@ test-spark:
 
 bronze:
 	$(SPARK_RUN) -m finflow.bronze $(ARGS)
+
+silver:
+	$(SPARK_RUN) -m finflow.silver $(ARGS)
 
 clean:
 	$(PYTHON) -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('.pytest_cache', '.ruff_cache', 'build')]"

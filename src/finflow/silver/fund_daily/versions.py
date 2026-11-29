@@ -12,6 +12,8 @@ from finflow.ops.silver_consumption_registry import IngestedCsv
 
 # Mesmos nomes do catálogo da extração; a Silver conversa com ela só pelo banco de controle.
 FUND_DAILY_REPORT_SOURCES = ("fund_daily_report", "fund_daily_report_history")
+# Nome da entidade em silver_consumptions e na partição da quarentena.
+FUND_DAILY_ENTITY = "fund_daily"
 
 
 @dataclass(frozen=True)

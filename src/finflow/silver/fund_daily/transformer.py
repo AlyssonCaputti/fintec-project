@@ -25,6 +25,7 @@ from finflow.common.errors import ConfigurationError, SilverBalanceError, Silver
 from finflow.common.logging import RunLogger, get_run_logger
 from finflow.ops.silver_consumption_registry import SilverConsumption, SilverConsumptionRegistry
 from finflow.silver.fund_daily.history import (
+    BUSINESS_COLUMNS,
     current_records,
     value_changes,
     with_record_hash,
@@ -34,7 +35,6 @@ from finflow.silver.fund_daily.parsing import parse_bronze_rows
 from finflow.silver.fund_daily.tables import (
     FUND_DAILY,
     FUND_DAILY_CHANGES,
-    FUND_DAILY_ENTITY,
     QUARANTINE,
     SILVER_TABLES,
     MergeOutcome,
@@ -48,6 +48,7 @@ from finflow.silver.fund_daily.validation import (
     validate,
 )
 from finflow.silver.fund_daily.versions import (
+    FUND_DAILY_ENTITY,
     CsvVersion,
     last_modified_regressions,
     versions_of_partition,
@@ -65,6 +66,23 @@ VERSION_SCHEMA = StructType(
     ]
 )
 FIRST_PRECEDENCE_RANK = 1
+QUARANTINE_ONLY_COLUMNS = ("rejection_code", "rule_id", "detail", "_raw_line")
+VALIDATED_COLUMNS = (
+    *BUSINESS_COLUMNS,
+    "reference_month",
+    "flag_negative_nav",
+    "rejection_code",
+    "rule_id",
+    "detail",
+    "_raw_line",
+    "_layout",
+    "_competence",
+    "_source_file_sha256",
+    "_csv_member",
+    "_line_number",
+    "precedence_rank",
+    "published_at",
+)
 # Linhas da competência passam por várias contagens e três MERGEs; em disco, para caber em 1 GB.
 INTERMEDIATE_STORAGE = StorageLevel.DISK_ONLY
 MAX_ERROR_MESSAGE_CHARACTERS = 500
@@ -163,7 +181,11 @@ class FundDailyTransformer:
             INTERMEDIATE_STORAGE
         )
         history = with_version_history(
-            with_record_hash(validated_rows.where(spark_functions.col("rejection_code").isNull()))
+            with_record_hash(
+                validated_rows.where(spark_functions.col("rejection_code").isNull()).drop(
+                    *QUARANTINE_ONLY_COLUMNS
+                )
+            )
         ).persist(INTERMEDIATE_STORAGE)
         frames = _PartitionFrames(validated_rows, history)
         try:
@@ -196,7 +218,9 @@ class FundDailyTransformer:
                 how="inner",
             )
         )
-        return validate(parse_bronze_rows(bronze_rows))
+        # Só o que as etapas seguintes leem vai para o disco: o texto original de cada coluna e
+        # os arrays de violação dobrariam o tamanho de cada linha no sort das janelas.
+        return validate(parse_bronze_rows(bronze_rows)).select(*VALIDATED_COLUMNS)
 
     def _versions_frame(self, partition_versions: Sequence[CsvVersion]) -> DataFrame:
         version_rows = [

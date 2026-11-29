@@ -21,7 +21,6 @@ from pyspark.sql.types import (
 
 from finflow.silver.fund_daily.parsing import MONEY_TYPE, QUOTA_TYPE
 
-FUND_DAILY_ENTITY = "fund_daily"
 TARGET_ALIAS = "target"
 SOURCE_ALIAS = "source"
 

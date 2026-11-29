@@ -16,9 +16,10 @@ from finflow.contracts.fund_daily_layouts import SOURCE_ENCODING
 from finflow.ops.bronze_ingestion_registry import BronzeIngestionRegistry
 from finflow.ops.silver_consumption_registry import SilverConsumptionRegistry
 from finflow.silver.checksum import LogicalChecksum, logical_checksum
-from finflow.silver.fund_daily.tables import FUND_DAILY_ENTITY, SILVER_TABLES, SilverTable
+from finflow.silver.fund_daily.tables import SILVER_TABLES, SilverTable
 from finflow.silver.fund_daily.transformer import FundDailyTransformer, SilverRunSummary
 from finflow.silver.fund_daily.versions import (
+    FUND_DAILY_ENTITY,
     FUND_DAILY_REPORT_SOURCES,
     build_csv_versions,
     select_partitions,
