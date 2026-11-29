@@ -180,9 +180,19 @@ Como Bronze guarda as colunas de origem de layouts diferentes, a tabela tem a **
 
 Esquemas na SPEC §5.2–5.4. Decisões de design:
 - `fund_daily`: MERGE por `(cnpj, subclass_id, reference_date)`; vence a versão que chegou por último, pelo `check_id` do primeiro `DOWNLOADED` do sha256 em `source_files` (BR-CDC-03). O `Last-Modified` tem resolução de segundo e é decidido pelo servidor; ele só é conferido, com WARNING quando regride em relação à chegada. `record_hash` só detecta mudança.
-- `fund_daily_changes`: append de `(chave, campo, valor_anterior, valor_novo, sha256_anterior, sha256_novo, _run_id)`.
-- `quarantine`: append, uma linha por registro rejeitado com `rejection_code` e `rule_id`; reprocessar a mesma versão não duplica (chave `(_source_file_sha256, _csv_member, _line_number)`).
-- Recalcular só as competências presentes nas versões novas (BR-CDC-06).
+- `fund_daily_changes`: uma linha por campo alterado entre duas versões consecutivas da mesma chave: `(chave, field_name, previous_value, new_value, previous_source_file_sha256, new_source_file_sha256, changed_at, _run_id)`. Chave do MERGE: chave natural + campo + os dois sha256, então reprocessar não duplica.
+- `quarantine`: uma linha por registro rejeitado com `rejection_code`, `rule_id`, `detail` (todos os códigos da linha) e `_raw_line`; partição `entity`, `_competence`; reprocessar a mesma versão não duplica (chave `(_source_file_sha256, _csv_member, _line_number)`).
+- Recalcular só as competências com CSV ainda não consumido (BR-CDC-06), lidas de `silver_consumptions`.
+
+Como foi implementado (Fase 3a, [ADR-0007](decisions/ADR-0007-silver-recalcula-a-competencia.md)):
+- **Unidade de trabalho = partição mensal da Bronze** (`_competence`, mês do CSV; o anual de 2020 vira 12 partições pelo nome do membro, `contracts.competence_of_member`). Uma competência por vez, intermediários em disco.
+- **Recálculo a partir de todas as versões da competência**: linhas dos CSVs `INGESTED` (join com o catálogo de versões, que é o filtro do §7.3) → unificação V0/V1/V2 → tipos → BR-VAL → histórico por chave na ordem de precedência. Vigente = primeira versão da última sequência de `record_hash` iguais; mudança = troca de hash entre versões consecutivas; `flag_missing_in_latest` = chave fora das linhas aceitas da versão mais nova da competência.
+- **MERGE restrito à partição** (predicado da partição no `ON` e no `WHEN NOT MATCHED BY SOURCE`): igual não é tocado, diferente é atualizado, novo é inserido; linha que não sai mais da Bronze (só com mudança de regra) é removida. Assim a partição é função da Bronze e o `--full-rebuild` (mesmo caminho, todas as competências) dá o mesmo checksum lógico do incremental.
+- **Colunas a mais que a SPEC §5.2**: `reference_month` (partição), `flag_negative_nav` (BR-VAL-09), `flag_missing_in_latest` (BR-CDC-04), `_csv_member` e `_line_number` da linha vigente (linhagem, SPEC §11). `source_layout` guarda o nome do layout (`V0_HISTORY`, `V1_FUND`, `V2_CLASS`). `first_seen_at`/`last_changed_at` vêm do Last-Modified das versões, não do relógio, para o rebuild ser idêntico.
+- **Balanço conferido depois da escrita** (BR-RUN-05): linhas lidas = `rows_written` registradas = vigentes gravadas + substituídas + quarentena gravada, e vigentes = chaves distintas aceitas. Se não fechar, `SilverBalanceError`: a competência falha e não é registrada como consumida.
+- **Data fora do mês do CSV vira `INVALID_DATE`** (extensão da BR-VAL-04), para o recálculo por partição não espalhar uma chave por duas partições.
+- Sem UDF Python: CNPJ (normalização e DV alfanumérico), datas e números são expressões do Spark; a paridade do CNPJ com `contracts.cnpj` é testada.
+- Métricas por execução ficam no log JSON (`rows_bronze`, `rows_silver_inserted`, `rows_silver_updated`, `rows_quarantined`, `duration_seconds`, com inserções/atualizações tiradas do `operationMetrics` do MERGE); `pipeline_metrics` ainda não existe e entra na Fase 7.
 
 ### 5.5 Gold
 
@@ -198,7 +208,7 @@ Modelos e grãos na SPEC §6. Cada mart declara `meta.grain` e tem teste de unic
 | `python -m finflow.profiling` | `--report fund_daily\|registry\|cdi` (padrão `fund_daily`), `--output` (padrão `docs/profiling/<relatório>_report.md`), `--env` | perfila a landing | relatório Markdown |
 | `python -m finflow.bronze` | `--env`, `--source` (opcional) | ingere versões baixadas e ainda não ingeridas | Bronze + `bronze_ingestions` |
 | `python -m finflow.ops freshness` | `--env` | lê a view `source_freshness` (só leitura; sem trava nem `pipeline_runs`) | tabela no stdout |
-| `python -m finflow.silver` | `--env`, `--full-rebuild` | transforma competências afetadas | Silver + quarentena |
+| `python -m finflow.silver` | `--env`, `--full-rebuild` | transforma competências com CSV ainda não consumido (ou todas, com `--full-rebuild`); sem nenhuma, sai com 0 sem subir a JVM; com trava `StepLock` e eventos em `pipeline_runs`, como a Bronze | Silver + quarentena + `silver_consumptions` |
 | `python -m finflow.reconciliation` | `--env`, `--as-of AAAA-MM-DD` | reconcilia | `nav_reconciliation` |
 | `python -m finflow.export` | `--env` | exporta Silver | Parquet |
 
@@ -246,7 +256,7 @@ cvm_daily
 | Todas | `StepLock` por etapa (ADR-0005), pego antes de qualquer efeito | uma segunda execução simultânea sai com 4 sem tocar em nada |
 | Extração | GET condicional + sha256; landing endereçada por conteúdo | nada é baixado nem gravado de novo |
 | Bronze | índice único `(sha256, csv_member)` INGESTED; escrita Delta transacional antes do registro | versão já ingerida é pulada; falha no meio não deixa registro INGESTED, então a reexecução regrava do zero a partir de um commit Delta inexistente |
-| Silver | MERGE por chave natural + `record_hash` | linhas iguais não mudam; log de mudanças não duplica |
+| Silver | recálculo da competência a partir de todas as versões + MERGE restrito à partição por chave natural + `record_hash`; consumo registrado em `silver_consumptions` só depois dos três MERGEs | linhas iguais não mudam; log de mudanças e quarentena não duplicam; queda no meio deixa a competência como não consumida e a reexecução converge |
 | Quarentena | chave `(sha256, csv_member, line_number)` | sem duplicatas |
 | Reconciliação | overwrite das partições afetadas | resultado idêntico |
 | Export / dbt | overwrite determinístico | resultado idêntico |
@@ -273,6 +283,8 @@ Limites e contratos:
 | Registro inválido | código BR-VAL | quarentena da linha, segue |
 | Outra execução da mesma etapa em andamento | `AnotherRunInProgressError` | sai com 4 antes de qualquer efeito, WARNING no log |
 | Operação que exige a trava chamada sem ela | `StepLockNotHeldError` | bug: derruba a execução (3) |
+| Escrita da Silver falhou (erro da JVM) ou balanço da competência não fecha | `SilverWriteError` / `SilverBalanceError` | competência falha e não é registrada como consumida, demais seguem; saída 1 |
+| Last-Modified gravado fora do formato HTTP | `InvalidLastModifiedError` | derruba a execução (dado de controle corrompido) |
 | Exceção inesperada | qualquer outra | derruba a execução (é bug), log com stack trace |
 
 Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
@@ -337,13 +349,15 @@ Cobertura: a suíte padrão roda com `--cov=finflow` (`make test` e job `quality
 | BR-RUN-03..05 | `bronze.ingestor`, `bronze.delta_writer`, `ops.bronze_ingestion_registry` | `tests/unit/bronze/test_ingestor.py`, `tests/unit/ops/test_bronze_ingestion_registry.py`, `tests/spark/bronze/test_bronze_delta.py`, `tests/spark/bronze/test_bronze_cli.py` |
 | BR-NUM-01..02 (CDI) | `contracts.cdi` | `test_cdi.py`, `test_cdi_profiler.py` |
 | BR-LAY-01..05 | `contracts.fund_daily_layouts`, `contracts.registry_layouts`, `bronze.staging`, `bronze.delta_writer` | `test_fund_daily_layouts.py`, `test_fund_daily_profiler.py`, `test_registry_layouts.py`, `test_registry_profiler.py`, `test_errors.py`; Bronze: `tests/unit/bronze/test_staging.py` (01, 04, 05), `tests/unit/bronze/test_ingestor.py` (01), `tests/spark/bronze/test_bronze_delta.py` (04) |
-| BR-KEY-01..02 | `contracts.cnpj` | `test_cnpj.py` |
-| BR-KEY-03..04, BR-VAL, BR-CDC | `silver` | Fase 3 |
+| BR-KEY-01..02 | `contracts.cnpj`, `silver.fund_daily.parsing` | `test_cnpj.py`; Spark: `test_spark_cnpj_rules_match_the_contract_br_key_01_02`, `test_alphanumeric_cnpj_is_kept_br_key_01` (`tests/spark/silver/test_silver_rules.py`) |
+| BR-NUM-01..02, BR-LAY-02 (informe) | `silver.fund_daily.parsing` | `tests/spark/silver/test_silver_rules.py` (`test_values_are_exact_decimals_br_num_01`, `test_money_and_quota_never_use_floating_point_br_num_01`, `test_layouts_are_unified_br_lay_02`, linhas 9, 10 e 20 de NUMERIC_OVERFLOW) |
+| BR-KEY-03..04, BR-VAL-01..10 | `silver.fund_daily.validation` | `test_each_rule_sends_its_line_to_quarantine_br_val` (uma linha por código), `test_real_duplicated_line_of_2023_12_has_one_survivor_br_val_10`, `test_negative_nav_is_accepted_with_flag_br_val_09`; manifesto: `tests/spark/silver/test_silver_fault_manifest.py` |
+| BR-CDC-01..06, BR-RUN-05 (Silver) | `silver.fund_daily.history`, `silver.fund_daily.tables`, `silver.fund_daily.transformer`, `silver.fund_daily.versions`, `ops.silver_consumption_registry` | `tests/spark/silver/test_silver_cdc.py`, `tests/unit/silver/test_fund_daily_versions.py`, `tests/unit/ops/test_silver_consumption_registry.py`, `tests/spark/silver/test_silver_cli.py` |
 | BR-SCD, BR-LGPD | `silver.registry`, `contracts.registry_layouts` | Fase 3 |
 | BR-REC-02 (datas de come-cotas), BR-REC-03 (calendário e contagem de lacuna) | `contracts.business_calendar`, `common.holiday_calendar_config`, `configs/calendars/national_holidays.yaml` | `test_business_calendar.py`, `test_business_calendar_real_data.py`, `test_holiday_calendar_config.py` |
 | BR-REC | `reconciliation` | Fase 4 |
 | BR-MET | `dbt/models/marts` | Fase 5 |
-| BR-FIX | `tests/fixtures` (gerador de falhas; `tests/fixtures/bronze` com manifesto) | Bronze: `test_file_level_faults_match_the_manifest_br_fix_02` (`tests/unit/bronze/test_ingestor.py`) e `test_fault_scenario_outcomes_match_the_manifest_br_fix_02` (`tests/spark/bronze/test_bronze_delta.py`); demais nas Fases 3–4 |
+| BR-FIX | `tests/fixtures` (gerador de falhas; `tests/fixtures/bronze` com manifesto) | Bronze: `test_file_level_faults_match_the_manifest_br_fix_02` (`tests/unit/bronze/test_ingestor.py`) e `test_fault_scenario_outcomes_match_the_manifest_br_fix_02` (`tests/spark/bronze/test_bronze_delta.py`); Silver: `test_every_row_fault_lands_in_quarantine_with_its_code_br_fix_02` e demais de `tests/spark/silver/test_silver_fault_manifest.py`; reconciliação na Fase 4 |
 | Arquitetura §4.2 | todos os pacotes | `tests/architecture/test_layering.py` |
 
 ## 15. Riscos e pontos em aberto

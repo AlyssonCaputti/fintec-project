@@ -56,13 +56,13 @@ Cada regra tem ID estável. O código que a implementa cita o ID; cada ID tem ao
 | BR-VAL-01 | MALFORMED_LINE | ver BR-LAY-03 |
 | BR-VAL-02 | MISSING_REQUIRED_FIELD | `cnpj`, `reference_date`, `quota_value`, `net_asset_value` obrigatórios |
 | BR-VAL-03 | INVALID_CNPJ | ver BR-KEY-02 |
-| BR-VAL-04 | INVALID_DATE | data não parseável, anterior a 2000-01-01 ou posterior à data do arquivo |
+| BR-VAL-04 | INVALID_DATE | data não parseável, anterior a 2000-01-01, posterior à data do arquivo (Last-Modified da versão no calendário de São Paulo) ou fora do mês do CSV (a Silver recalcula por partição mensal, BR-CDC-06) |
 | BR-VAL-05 | NUMERIC_OVERFLOW / INVALID_NUMBER | ver BR-NUM-02 |
 | BR-VAL-06 | NON_POSITIVE_QUOTA | `quota_value <= 0` |
 | BR-VAL-07 | NEGATIVE_FLOW | `inflow < 0` ou `outflow < 0` |
 | BR-VAL-08 | NEGATIVE_SHAREHOLDERS | `shareholders < 0` |
 | BR-VAL-09 | — (flag) | `net_asset_value < 0` é aceito com `flag_negative_nav` (ocorre em fundos alavancados/em liquidação) |
-| BR-VAL-10 | DUPLICATE_IN_FILE | ver BR-KEY-04 |
+| BR-VAL-10 | DUPLICATE_IN_FILE | ver BR-KEY-04; disputam a chave só as linhas que passaram nas regras BR-VAL-01..08 |
 
 Nada é descartado silenciosamente: rejeitado → `silver.quarantine` com código, regra e linha original.
 
@@ -72,7 +72,7 @@ Nada é descartado silenciosamente: rejeitado → `silver.quarantine` com códig
 | BR-CDC-01 | `silver.fund_daily` guarda a versão vigente por chave natural via MERGE. Nunca append cego após a Bronze. |
 | BR-CDC-02 | Nova versão de arquivo com `record_hash` diferente para uma chave existente → UPDATE do vigente + linha em `fund_daily_changes` (valores antigos, novos, campos alterados, arquivo de origem). Hash igual → nada muda. |
 | BR-CDC-03 | Precedência entre versões: ordem de chegada gravada na extração (`check_id` do primeiro `DOWNLOADED` do sha256 em `source_files`); a que chegou por último vence. O `Last-Modified` só é conferido: se ele anda para trás em relação à chegada, vai um alerta (WARNING) para o log e a ordem de chegada continua valendo. O resultado não depende da ordem de processamento. |
-| BR-CDC-04 | Chave que some de uma versão mais nova do mesmo arquivo NÃO é apagada; recebe `flag_missing_in_latest` e entra no relatório (a CVM pode estar removendo um envio). |
+| BR-CDC-04 | Chave que some de uma versão mais nova do mesmo arquivo NÃO é apagada; recebe `flag_missing_in_latest` e entra no relatório (a CVM pode estar removendo um envio). Linha da chave rejeitada na versão mais nova também conta como ausente: o valor vigente não é confirmado por ela. |
 | BR-CDC-05 | Reprocessar o mesmo arquivo, lote ou intervalo não altera contagens, valores nem o log de mudanças (provado por teste). |
 | BR-CDC-06 | Partições afetadas = competências presentes nas versões novas; somente elas são recalculadas a jusante. |
 
