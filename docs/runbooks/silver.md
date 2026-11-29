@@ -7,6 +7,8 @@ Leva para `silver.fund_daily`, `silver.fund_daily_changes` e `silver.quarantine`
 make silver                              # competências com CSV novo na Bronze
 make silver ARGS="--full-rebuild"         # todas as competências da Bronze
 ```
+**Atenção à memória:** a CLI processa todas as competências afetadas num processo só. Com o WSL de ~1,8 GB, a segunda competência da mesma sessão já levou ~29 min trocando páginas (relatório da fase 3a); numa Bronze nova (16 competências), aplique antes o `.wslconfig` de 3 GB do ADR-0001.
+
 No Windows o alvo chama o WSL. Para dados fora do repositório: `FINFLOW_DATA_DIR=$HOME/finflow-data bash scripts/spark/run.sh -m finflow.silver` dentro do WSL.
 
 Códigos de saída: `0` sucesso (ou nada a fazer, sem subir a JVM) · `1` parcial (alguma competência falhou e ficou no log) · `2` argumentos inválidos · `3` erro inesperado (bug; stack trace no log JSON) · `4` outra Silver em andamento (nada foi feito; a trava é `data/ops/locks/silver.lock`, BR-RUN-04). Início e fim de cada execução ficam em `pipeline_runs` (`pipeline = 'silver'`, parâmetro `full_rebuild`).
