@@ -58,6 +58,7 @@ Os dados ficam em `data/` (fora do controle de versão).
 
 ## Documentação
 
+- [Estado atual e próximos passos](docs/roadmap.md)
 - [Especificação](docs/SPEC.md)
 - [Design do software (SDD)](docs/SDD.md)
 - [Regras de negócio](docs/business_rules.md)
