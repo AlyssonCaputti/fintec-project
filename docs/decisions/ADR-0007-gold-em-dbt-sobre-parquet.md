@@ -32,3 +32,7 @@ Opção 3.
 - `make dbt` roda a Gold sobre qualquer diretório de export; `dbt docs generate` publica catálogo e linhagem.
 - Mudar o esquema da Silver exige mudar o contrato (SDD §5.4.1) e `tests/fixtures/silver_export/contract.py` no mesmo commit.
 - No Azure (Fase 7), só o `FINFLOW_EXPORT_DIR` e o warehouse mudam de lugar; se o DuckDB lê `abfss://` direto fica para validar lá.
+
+## Evidência do teste de meio-par
+
+Troquei temporariamente o macro `round_half_even` por `round` do DuckDB (empate para longe de zero) e rodei só `test_round_half_even.py`: o teste falhou, com divergência em 0.145 (0.15 em vez de 0.14), -0.125 (-0.13 em vez de -0.12), -0.005 (-0.01 em vez de -0.00) e 1234567890123.465. Com o macro correto ele passa. O macro foi restaurado em seguida.
