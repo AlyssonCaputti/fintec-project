@@ -6,9 +6,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from finflow.bronze.staging import QuarantinedCsv, StagedArchive, StagedCsv, stage_archive
+from finflow.bronze.source_profiles import FUND_DAILY_PROFILE, BronzeSourceProfile
+from finflow.bronze.staging import QuarantinedCsv, StagedArchive, StagedCsv, stage_source_file
 from finflow.bronze.writer import BronzeTableWriter, CsvWriteRequest
-from finflow.common.clock import Clock
+from finflow.common.clock import BRAZIL_TIMEZONE, Clock
 from finflow.common.errors import (
     BronzeWriteError,
     CorruptedArchiveError,
@@ -16,6 +17,7 @@ from finflow.common.errors import (
     LandingIntegrityError,
 )
 from finflow.common.hashing import sha256_of_file
+from finflow.common.http_dates import parse_last_modified
 from finflow.common.logging import RunLogger, get_run_logger
 from finflow.ops.bronze_ingestion_registry import (
     BronzeIngestion,
@@ -50,14 +52,16 @@ class BronzeIngestor:
         landing_directory: Path,
         staging_directory: Path,
         clock: Clock,
-        sources: Sequence[str] = FUND_DAILY_REPORT_SOURCES,
+        sources: Sequence[str] | None = None,
+        profile: BronzeSourceProfile = FUND_DAILY_PROFILE,
     ) -> None:
         self._registry = registry
         self._writer = writer
         self._landing_directory = landing_directory
         self._staging_directory = staging_directory
         self._clock = clock
-        self._sources = sources
+        self._profile = profile
+        self._sources = profile.sources if sources is None else sources
 
     def pending_versions(self) -> list[PendingFileVersion]:
         return self._registry.pending_versions(self._sources)
@@ -91,8 +95,11 @@ class BronzeIngestor:
         started_at = self._clock.now()
         version_staging_directory = self._staging_directory / version.sha256
         try:
-            staged_archive = stage_archive(
-                self._verified_landing_path(version), version_staging_directory, version.competence
+            staged_archive = stage_source_file(
+                self._profile,
+                self._verified_landing_path(version),
+                version_staging_directory,
+                self._partition_of(version),
             )
             ingestions = self._ingest_staged_archive(run_id, version, staged_archive, logger)
         except VERSION_LEVEL_ERRORS as error:
@@ -105,6 +112,13 @@ class BronzeIngestor:
         for ingestion in ingestions:
             _log_ingestion(logger, ingestion)
         return ingestions
+
+    def _partition_of(self, version: PendingFileVersion) -> str:
+        """Competência da versão; no cadastro, o dia do Last-Modified em São Paulo (BR-SCD-01)."""
+        if not self._profile.is_snapshot:
+            return version.competence
+        published_at = parse_last_modified(version.last_modified) or self._clock.now()
+        return published_at.astimezone(BRAZIL_TIMEZONE).date().isoformat()
 
     def _verified_landing_path(self, version: PendingFileVersion) -> Path:
         archive_path = self._landing_directory / version.landing_path
@@ -159,7 +173,7 @@ class BronzeIngestor:
             status=BronzeIngestionStatus.INGESTED,
             started_at=started_at,
             finished_at=self._clock.now(),
-            layout=staged_csv.layout.value,
+            layout=staged_csv.layout,
             rows_read=staged_csv.row_count,
             rows_written=rows_written,
         )
@@ -174,7 +188,7 @@ class BronzeIngestor:
             status=BronzeIngestionStatus.FAILED,
             started_at=request.ingested_at,
             finished_at=self._clock.now(),
-            layout=request.staged_csv.layout.value,
+            layout=request.staged_csv.layout,
             rows_read=request.staged_csv.row_count,
             rows_written=rows_written,
             error_message=error_message,
