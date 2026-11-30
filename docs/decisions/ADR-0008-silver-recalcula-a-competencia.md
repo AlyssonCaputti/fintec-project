@@ -1,4 +1,4 @@
-# ADR-0007 — A Silver recalcula a competência inteira a partir de todas as versões
+# ADR-0008 — A Silver recalcula a competência inteira a partir de todas as versões
 
 - Status: Aceita
 - Data: 2026-11-29

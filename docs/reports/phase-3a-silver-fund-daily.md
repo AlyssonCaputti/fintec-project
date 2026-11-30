@@ -5,10 +5,10 @@ Status: entregue para revisão. Cadastro (SCD2, LGPD) e CDI são a Fase 3b.
 ## Entregue
 - `finflow.silver.fund_daily`: lê da Bronze só as linhas de CSVs `INGESTED` (SDD §7.3), unifica V0/V1/V2 (BR-LAY-02), converte texto em `DECIMAL(17,2)`/`DECIMAL(27,12)`/`INT` depois de validar o formato (BR-NUM-01/02), normaliza e valida CNPJ alfanumérico em expressão do Spark (BR-KEY-01/02), aplica BR-VAL-01..10 como colunas (código + regra, primeiro vence, todos no detalhe) e põe o rejeitado em `silver.quarantine` com a linha original.
 - Histórico por chave na ordem de chegada das versões (BR-CDC-03, ordem gravada na extração; Last-Modified só conferido, com alerta de regressão): valor vigente, `fund_daily_changes` campo a campo (BR-CDC-02), `flag_missing_in_latest` (BR-CDC-04), `flag_negative_nav` (BR-VAL-09).
-- MERGE preso à partição da competência nas três tabelas; recálculo só das competências com CSV novo, lidas de `silver_consumptions` (BR-CDC-06), ou de todas com `--full-rebuild` (ADR-0007).
+- MERGE preso à partição da competência nas três tabelas; recálculo só das competências com CSV novo, lidas de `silver_consumptions` (BR-CDC-06), ou de todas com `--full-rebuild` (ADR-0008).
 - Balanço conferido no que ficou gravado (BR-RUN-05): linhas lidas = `rows_written` = vigentes + substituídas + quarentena.
 - `python -m finflow.silver` / `make silver` com o ponto de entrada comum (`run_cli_step`, saídas 0/1/2/3/4), trava `StepLock("silver")` e eventos em `pipeline_runs`.
-- Documentos: [qualidade de dados](../data_quality.md), [runbook](../runbooks/silver.md), [ADR-0007](../decisions/ADR-0007-silver-recalcula-a-competencia.md), SDD §4.1, §5.2, §5.4, §6.1, §7.3, §8 e §14, regras BR-CDC-03, BR-CDC-04, BR-VAL-04 e BR-VAL-10.
+- Documentos: [qualidade de dados](../data_quality.md), [runbook](../runbooks/silver.md), [ADR-0008](../decisions/ADR-0008-silver-recalcula-a-competencia.md), SDD §4.1, §5.2, §5.4, §6.1, §7.3, §8 e §14, regras BR-CDC-03, BR-CDC-04, BR-VAL-04 e BR-VAL-10.
 
 ## Aceite com a Bronze real
 Bronze da fase 2 copiada para `~/finflow-silver-acceptance` (WSL), com cópia do banco de controle. As execuções chamaram o `FundDailyTransformer` uma competência por processo, não `python -m finflow.silver`: a CLI processaria as 16 competências da Bronze num processo só, o que esta máquina não comporta (ver "Limite real"). Trava, `pipeline_runs` e códigos de saída da CLI estão cobertos pelos testes unitários e Spark, não por este aceite. Uma medição por linha, sem média; evidência bruta em [evidence/phase-3a/](evidence/phase-3a/).
@@ -53,7 +53,7 @@ A reexecução de 2023-11 não inseriu, não atualizou e não removeu nada, e a 
 - Spark (`tests/spark/silver`, `@pytest.mark.spark`): uma linha por código BR-VAL num CSV só, paridade do CNPJ com `contracts.cnpj`, unificação V0/V1/V2, duplicata real de 2023-12 na fixture, tipos sem float, balanço, correção ⇒ 1 linha em `changes`, hash igual ⇒ nada muda, chave ausente ⇒ flag, reexecução idêntica, rebuild e ordem invertida = incremental, `WHEN NOT MATCHED BY SOURCE` preso à partição, Last-Modified igual e regredido, cenário BR-FIX com todas as falhas contra o manifesto e a CLI de ponta a ponta.
 
 ## Decisões
-- ADR-0007: recálculo da competência a partir de todas as versões, MERGE preso à partição; rebuild = incremental por construção.
+- ADR-0008: recálculo da competência a partir de todas as versões, MERGE preso à partição; rebuild = incremental por construção.
 - Precedência pela ordem de chegada (achado da auditoria), BR-CDC-03 reescrita.
 - Data fora do mês do CSV vira `INVALID_DATE` (BR-VAL-04), para a chave não ficar em duas partições; não ocorre nos 16 meses perfilados.
 - `first_seen_at`/`last_changed_at` vêm do Last-Modified das versões, não do relógio.
@@ -64,4 +64,4 @@ A reexecução de 2023-11 não inseriu, não atualizou e não removeu nada, e a 
 - Memória: ver "Limite real" acima.
 - A contagem de vigentes e quarentena relê a partição gravada (só a partição) para conferir o balanço no que foi escrito; troquei por métricas do commit só onde a informação existe (inserções/atualizações/remoções).
 - O piso de 90% de cobertura da suíte padrão não fecha com os módulos da Silver que só importam com PySpark contando como 0% (decisão pendente com o dono do projeto).
-- Custo do recálculo cresce com o número de versões da competência (ADR-0007); retenção da Bronze na Fase 4.
+- Custo do recálculo cresce com o número de versões da competência (ADR-0008); retenção da Bronze na Fase 4.

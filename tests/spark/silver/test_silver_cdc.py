@@ -260,7 +260,7 @@ def test_same_last_modified_is_decided_by_arrival_br_cdc_03(
 def test_row_no_longer_produced_by_bronze_is_removed_only_in_its_partition(
     environment: SilverEnvironment,
 ) -> None:
-    """O WHEN NOT MATCHED BY SOURCE fica preso à partição recalculada (ADR-0007)."""
+    """O WHEN NOT MATCHED BY SOURCE fica preso à partição recalculada (ADR-0008)."""
     publish_and_process(environment, original_lines(), FIRST_PUBLICATION, "run-1")
     template = environment.table(FUND_DAILY).limit(1)
     stale_in_october = template.withColumn("subclass_id", spark_functions.lit("SUBCLASSE-VELHA"))

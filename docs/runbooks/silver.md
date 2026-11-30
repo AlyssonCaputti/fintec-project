@@ -1,6 +1,6 @@
 # Runbook — Silver do informe diário
 
-Leva para `silver.fund_daily`, `silver.fund_daily_changes` e `silver.quarantine` as competências com CSV da Bronze ainda não incorporado. Design: SDD §5.4, §7.3; decisão do recálculo: ADR-0007; regras: [data_quality.md](../data_quality.md).
+Leva para `silver.fund_daily`, `silver.fund_daily_changes` e `silver.quarantine` as competências com CSV da Bronze ainda não incorporado. Design: SDD §5.4, §7.3; decisão do recálculo: ADR-0008; regras: [data_quality.md](../data_quality.md).
 
 ## Executar
 ```bash
