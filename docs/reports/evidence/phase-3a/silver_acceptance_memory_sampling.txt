@@ -1,0 +1,4 @@
+exit=0 wall_seconds=1289.798648682 peak_rss_mb=1473 min_mem_available_mb=22
+exit=0 wall_seconds=422.503490950 peak_rss_mb=1334 min_mem_available_mb=27
+exit=0 wall_seconds=636.045326762 peak_rss_mb=1397 min_mem_available_mb=19
+exit=0 wall_seconds=2333.223370467 peak_rss_mb=1430 min_mem_available_mb=20

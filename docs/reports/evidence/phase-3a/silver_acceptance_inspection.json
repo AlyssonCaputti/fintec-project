@@ -1,0 +1,78 @@
+{
+  "per_competence": {
+    "2023-11": {
+      "reference_month": "2023-11",
+      "current": 509997,
+      "flag_missing_in_latest": 0,
+      "flag_negative_nav": 0,
+      "layouts": 1,
+      "quarantine": {
+        "NON_POSITIVE_QUOTA": 1283
+      }
+    },
+    "2023-12": {
+      "reference_month": "2023-12",
+      "current": 512942,
+      "flag_missing_in_latest": 0,
+      "flag_negative_nav": 1,
+      "layouts": 1,
+      "quarantine": {
+        "DUPLICATE_IN_FILE": 1,
+        "NON_POSITIVE_QUOTA": 1352
+      }
+    }
+  },
+  "duplicates": [
+    {
+      "_competence": "2023-12",
+      "_csv_member": "inf_diario_fi_202312.csv",
+      "_line_number": 254077,
+      "detail": "DUPLICATE_IN_FILE: chave repetida; mantida a linha 254076",
+      "_raw_line": "FI;33.521.273/0001-30;;2023-12-29;223115890.20;21.983820000000;224235523.28;0.00;0.00;1"
+    }
+  ],
+  "survivor_33521273000130_2023_12_29": [
+    {
+      "cnpj": "33521273000130",
+      "reference_date": "2023-12-29",
+      "_csv_member": "inf_diario_fi_202312.csv",
+      "_line_number": "254076",
+      "total_value": "223115890.20",
+      "quota_value": "21.983820000000"
+    }
+  ],
+  "checksums": {
+    "fund_daily": "1022939:-6366334232369490948385",
+    "fund_daily[2023-11]": "509997:-4373600160281639775232",
+    "fund_daily[2023-12]": "512942:-1992734072087851173153",
+    "fund_daily_changes": "0:0",
+    "fund_daily_changes[2023-11]": "0:0",
+    "fund_daily_changes[2023-12]": "0:0",
+    "quarantine": "2636:234929885259954928223",
+    "quarantine[2023-11]": "1283:285376729555063804902",
+    "quarantine[2023-12]": "1353:-50446844295108876679"
+  },
+  "fund_daily_types": {
+    "fund_type": "string",
+    "cnpj": "string",
+    "subclass_id": "string",
+    "reference_date": "date",
+    "reference_month": "string",
+    "total_value": "decimal(17,2)",
+    "quota_value": "decimal(27,12)",
+    "net_asset_value": "decimal(17,2)",
+    "inflow": "decimal(17,2)",
+    "outflow": "decimal(17,2)",
+    "shareholders": "int",
+    "source_layout": "string",
+    "record_hash": "string",
+    "flag_negative_nav": "boolean",
+    "flag_missing_in_latest": "boolean",
+    "valid_from_file": "string",
+    "_csv_member": "string",
+    "_line_number": "int",
+    "first_seen_at": "timestamp",
+    "last_changed_at": "timestamp",
+    "_run_id": "string"
+  }
+}
