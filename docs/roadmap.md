@@ -11,29 +11,22 @@ Documentos de referência: [SPEC](SPEC.md) (o quê e por quê), [SDD](SDD.md) (c
 | 1 Fundação e extração | Concluída, na `main` | [relatório](reports/phase-1-foundation.md) |
 | 2 Bronze | Concluída, na `main` | [relatório](reports/phase-2-bronze.md): 6.594.413 linhas reais em 16 CSVs, contagens iguais ao perfil |
 | Calendário de dias úteis, fixtures de falha, contratos de cadastro e CDI, endurecimento da auditoria | Concluídos, na `main` | trava de execução única, `pipeline_runs`, `make freshness`, lockfiles com hash, gate de cobertura de 90% |
-| 3a Silver do informe diário | **Pronta na branch `fase-3a-silver-informe`, ainda sem merge** | [relatório](reports/phase-3a-silver-fund-daily.md) (na branch): aceite com dados reais em 2023-11 e 2023-12, balanço fecha, duplicata real tratada |
-| 5 Gold em dbt (antecipada, sobre fixtures) | **Pronta na branch `fase-5-dbt-fixtures`, ainda sem merge** | 24 testes de paridade, `dbt build` verde nas fixtures; ainda não validada com a Silver real |
-| 3b Cadastro (SCD2, LGPD) e CDI na Silver | A fazer | contratos prontos; falta a Silver |
+| 3a Silver do informe diário | Concluída, na `main` | [relatório](reports/phase-3a-silver-fund-daily.md): aceite com dados reais em 2023-11 e 2023-12, balanço fecha, duplicata real tratada |
+| 5 Gold em dbt (antecipada, sobre fixtures) | Na `main` | 24 testes de paridade e `dbt build` verdes nas fixtures; teste de meio-par provado contra meio-acima (ADR-0007); ainda não validada com a Silver real |
+| 3b Cadastro (SCD2, LGPD) e CDI na Silver | Em andamento (branch `cadastro-cdi`) | feita a lógica pura: CDI item a item, HMAC do gestor e SCD2; falta Bronze do cadastro e do CDI, tabelas Delta, expurgo de 90 dias, `cad_fi_hist` e export |
 | 4 Idempotência de ponta a ponta, caos e reconciliação | A fazer | depende da 3 |
 | 6 Airflow · 7 Azure e observabilidade · 8 Benchmark, Docker e demo | A fazer | |
 
 ## 2. Branches em andamento
 
-Ambas já estão sobre a `main` atual e se integram por fast-forward.
-
-**`fase-3a-silver-informe`**
-- Antes de integrar: `make lint test`, `make test-spark` completo (inclusive `tests/spark/bronze/test_bronze_cli.py`, editado na etapa de endurecimento e nunca executado com Spark) e revisão da branch.
-- Medição real: 7 a 29 minutos por competência, com 19 a 27 MB de memória livre no pico. O ano de 2020 (12 competências) e 2026-09/10 **não foram rodados**.
-
-**`fase-5-dbt-fixtures`**
-- Antes de integrar: provar que os testes de arredondamento meio-par **falham** quando o código usa meio-acima (hoje só se sabe que passam com o código certo); `make test-dbt` (cerca de 5 minutos).
-- As fixtures de outubro cobrem só a primeira quinzena; nelas o limite de séries sem informe no fim do mês está relaxado para 75% (padrão real: 10%).
+**`cadastro-cdi`** (Fase 3b): já integra por fast-forward a cada fatia coerente. Observações que valem para quem retomar:
+- A medição real da 3a foi de 7 a 29 minutos por competência; o ano de 2020 (12 competências) e 2026-09/10 **não foram rodados**.
+- As fixtures de outubro do dbt cobrem só a primeira quinzena; nelas o limite de séries sem informe no fim do mês está relaxado para 75% (padrão real: 10%).
 - A lista "Reconciliar na Fase 3" do SDD §5.4.1 diz o que a Silver precisa produzir para o dbt rodar sem adaptação.
 
 ## 3. Ordem recomendada
 
-1. **Fechar a 3a:** conferir a branch, rodar os testes acima, integrar e dar push.
-2. **Integrar o dbt** depois da prova dos testes de meio-par.
+1. ~~Fechar a 3a~~ e 2. ~~integrar o dbt~~: feitos e publicados.
 3. **Fase 3b:**
    - cadastro com histórico (SCD2) e **gestor como relação 1:N** (o cadastro traz uma linha por fundo × gestor);
    - HMAC do CPF de gestor pessoa física e expurgo dos snapshots brutos em 90 dias (ADR-0006);

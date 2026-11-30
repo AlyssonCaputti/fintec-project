@@ -12,7 +12,7 @@ Cada regra tem ID estável. O código que a implementa cita o ID; cada ID tem ao
 | BR-NUM-03 | Retornos e índices usam `DECIMAL(38,18)` nos cálculos intermediários; arredondamento só na apresentação, com `ROUND_HALF_EVEN`. |
 | BR-NUM-04 | Estatísticas (volatilidade, desvio padrão) PODEM usar `double` apenas na Gold, documentado no modelo — nunca para valores monetários armazenados. |
 
-> **Nota (BR-NUM-02 no CDI):** `finflow.contracts.cdi.parse_cdi_series` rejeita a resposta inteira do SGS ao primeiro item fora do contrato, o que serve ao profiling. O `CdiTransformer` da Fase 3 não pode herdar esse comportamento: valida item a item e manda só a linha inválida para a quarentena (`NUMERIC_OVERFLOW` / `INVALID_NUMBER`), mantendo os demais dias.
+> **Nota (BR-NUM-02 no CDI):** `finflow.contracts.cdi.parse_cdi_series` rejeita a resposta inteira do SGS ao primeiro item fora do contrato, o que serve ao profiling. `finflow.silver.cdi.validation.validate_cdi_entries` não herda esse comportamento: valida item a item e manda só a linha inválida para a quarentena (`NUMERIC_OVERFLOW` / `INVALID_NUMBER`), mantendo os demais dias.
 
 ## BR-SRC — Extração e versões de arquivo
 | ID | Regra |

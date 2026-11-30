@@ -1,6 +1,6 @@
 # ADR-0006 — Retenção dos snapshots do cadastro na landing (LGPD)
 
-- Status: Aceita — restrição de acesso implementada; expurgo pendente (Fase 3b); RBAC na nuvem pendente (Fase 7)
+- Status: Aceita — restrição de acesso e HMAC do CPF do gestor implementados; expurgo pendente (Fase 3b); RBAC na nuvem pendente (Fase 7)
 - Data: 2026-11-29
 
 ## Contexto
