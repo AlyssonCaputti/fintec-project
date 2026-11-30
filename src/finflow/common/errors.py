@@ -165,3 +165,7 @@ class MissingPiiKeyError(ConfigurationError):
 
 class InvalidManagerDocumentError(FinFlowError):
     """Documento do gestor fora do formato; a mensagem nunca traz o valor (BR-LGPD-03)."""
+
+
+class SnapshotOrderError(FinFlowError):
+    """Snapshots do cadastro fora da ordem estrita de data de referência (BR-SCD-01)."""
