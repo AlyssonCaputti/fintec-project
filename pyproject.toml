@@ -78,10 +78,20 @@ exclude_dirs = ["tests"]
 
 [tool.coverage.run]
 source = ["finflow"]
+# Módulos que só executam com Spark; quem cobre são os testes do make test-spark.
+omit = [
+    "*/bronze/delta_writer.py",
+    "*/silver/checksum.py",
+    "*/silver/fund_daily/history.py",
+    "*/silver/fund_daily/parsing.py",
+    "*/silver/fund_daily/tables.py",
+    "*/silver/fund_daily/transformer.py",
+    "*/silver/fund_daily/validation.py",
+    "*/spark/*",
+]
 
 [tool.coverage.report]
-# Vale para o make test e para o job sem Spark da CI. Os módulos que só rodam com Spark
-# (delta_writer, spark/*) contam como 0% aqui; o piso já desconta isso.
+# Vale para o make test e para o job sem Spark da CI.
 fail_under = 90
 skip_covered = true
 show_missing = true
