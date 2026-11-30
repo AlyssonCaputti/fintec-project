@@ -1,0 +1,1 @@
+"""CDI diário na Silver."""
