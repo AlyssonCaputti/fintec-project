@@ -157,3 +157,11 @@ class SilverWriteError(FinFlowError):
 
 class SilverBalanceError(FinFlowError):
     """Linhas da Bronze ≠ vigentes + substituídas + quarentena numa competência (BR-RUN-05)."""
+
+
+class MissingPiiKeyError(ConfigurationError):
+    """FINFLOW_PII_KEY ausente ou curta demais para pseudonimizar documentos (BR-LGPD-01)."""
+
+
+class InvalidManagerDocumentError(FinFlowError):
+    """Documento do gestor fora do formato; a mensagem nunca traz o valor (BR-LGPD-03)."""
