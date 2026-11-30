@@ -13,7 +13,7 @@ A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de c
 |---|---|---|
 | 1 Fundação e extração | concluída com ressalvas | [relatório](docs/reports/phase-1-foundation.md) |
 | 2 Bronze (Spark + Delta) | concluída — 6.594.413 linhas reais, 16 de 16 CSVs com contagem fechando | [relatório](docs/reports/phase-2-bronze.md) |
-| 3 Silver e qualidade | em andamento | — |
+| 3 Silver e qualidade | informe diário entregue (3a); cadastro e CDI em andamento | [relatório 3a](docs/reports/phase-3a-silver-fund-daily.md) |
 | 4 a 8 | não iniciadas | [SPEC §12](docs/SPEC.md) |
 
 ## O que já funciona
@@ -21,7 +21,8 @@ A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de c
 - **Extração incremental** da CVM e do BCB com requisição condicional (ETag → 304), verificação por SHA-256, retry com backoff exponencial e `Retry-After`, e detecção de download truncado.
 - **Landing imutável**: cada versão de arquivo é gravada uma única vez, nomeada pelo hash, com `fsync` e rename atômico.
 - **Bronze em Delta Lake**: cada CSV de cada versão de arquivo vira um commit idempotente, com todas as colunas como texto, linha original, número da linha e metadados de origem; layout detectado por CSV e cabeçalho desconhecido em quarentena ([runbook](docs/runbooks/bronze.md)).
-- **Uma execução por etapa**: trava do sistema operacional por etapa; uma segunda extração ou Bronze simultânea sai com o código 4 sem tocar em nada ([ADR-0005](docs/decisions/ADR-0005-trava-de-execucao-unica.md)).
+- **Silver do informe diário**: V0/V1/V2 unificados, `DECIMAL` sem float, CNPJ alfanumérico validado, regras BR-VAL com quarentena por linha, correções retroativas registradas campo a campo e MERGE por competência que dá o mesmo checksum no rebuild ([qualidade de dados](docs/data_quality.md), [runbook](docs/runbooks/silver.md)).
+- **Uma execução por etapa**: trava do sistema operacional por etapa; uma segunda extração, Bronze ou Silver simultânea sai com o código 4 sem tocar em nada ([ADR-0005](docs/decisions/ADR-0005-trava-de-execucao-unica.md)).
 - **Plano de controle consultável** (SQLite, append-only garantido por trigger): cada verificação de arquivo (`source_files`), cada CSV ingerido (`bronze_ingestions`), cada execução com início, fim e status (`pipeline_runs`) e o frescor de cada fonte (`make freshness`).
 - **Calendário de dias úteis** nacional (feriados conferidos contra a ANBIMA de 2001 a 2027 e contra as datas reais de publicação do CDI), base da reconciliação e da contagem de lacunas.
 - **Profiling dos dados reais**, que guiou os contratos: [informe diário](docs/profiling/fund_daily_report.md), [cadastro](docs/profiling/registry_report.md), [CDI](docs/profiling/cdi_report.md).
@@ -49,6 +50,7 @@ make freshness                                                    # frescor de c
 
 make setup-spark   # WSL: uv, Python 3.12, Temurin 17, venv do Spark e teste de fumaça do Delta
 make bronze        # versões baixadas → Bronze Delta
+make silver        # competências com CSV novo → Silver (ARGS="--full-rebuild" refaz todas)
 make test-spark    # testes que precisam de Spark
 ```
 
