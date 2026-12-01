@@ -8,6 +8,7 @@ data/
 # Ambiente e segredos
 .env
 .venv/
+.venv-airflow/
 venv/
 
 # Python

@@ -38,6 +38,13 @@ dbt = [
     "duckdb>=1.1,<2.0",
 ]
 
+# Orquestração (Fase 6): só no WSL/Linux, em venv própria; trava em requirements/airflow.lock.
+# Não herda o extra dev: o Airflow não importa o finflow, só dispara as CLIs.
+airflow = [
+    "apache-airflow>=3.4,<3.5",
+    "pytest>=9.0.3,<10.0",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
@@ -81,6 +88,7 @@ markers = [
     "network: acessa a internet de verdade (fora da suíte padrão)",
     "spark: precisa de PySpark + Java; roda no WSL com make test-spark",
     "dbt: roda o dbt sobre o export de fixtures; precisa de requirements/dbt.lock (make test-dbt)",
+    "airflow: carrega as DAGs com o Airflow de verdade; precisa de requirements/airflow.lock (make dag-test)",
 ]
 
 [tool.bandit]
