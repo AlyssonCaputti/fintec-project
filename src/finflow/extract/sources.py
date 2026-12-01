@@ -135,8 +135,10 @@ def _plan_daily(current_month: YearMonth) -> list[SourceFile]:
 
 def _plan_weekly(current_month: YearMonth) -> list[SourceFile]:
     older_months = [current_month.shift(-offset) for offset in WEEKLY_WINDOW_MONTHS]
+    # O cad_fi_hist muda pouco; a leitura semanal basta para o histórico do cadastro (BR-SCD-04).
     return [
-        fund_daily_report_file(month) for month in older_months if month >= FIRST_MONTHLY_REPORT
+        *(fund_daily_report_file(month) for month in older_months if month >= FIRST_MONTHLY_REPORT),
+        legacy_registry_history_file(),
     ]
 
 

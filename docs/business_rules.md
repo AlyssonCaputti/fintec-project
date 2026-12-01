@@ -21,7 +21,7 @@ Cada regra tem ID estável. O código que a implementa cita o ID; cada ID tem ao
 | BR-SRC-02 | Antes de baixar, compara `ETag`/`Last-Modified`; inalterado → `SKIPPED_UNCHANGED`. Após baixar, SHA-256 igual ao último → `SKIPPED_UNCHANGED` (servidor pode mudar metadados sem mudar conteúdo). |
 | BR-SRC-03 | Landing é imutável: grava em arquivo temporário e renomeia atômico só após o checksum conferir. Download parcial nunca vira versão válida. |
 | BR-SRC-04 | 429, 500, 502, 503, 504, falha de conexão, timeout e download truncado: retry exponencial com jitter (máx. 5 tentativas); `Retry-After` em segundos é respeitado até o teto de espera. 404 de competência futura não é erro. Demais respostas não 2xx e corpo corrompido → FAILED sem retry. |
-| BR-SRC-05 | Janela de reextração: diária M e M-1; semanal M-2..M-11 (espelha a política de publicação da CVM). |
+| BR-SRC-05 | Janela de reextração: diária M e M-1; semanal M-2..M-11 (espelha a política de publicação da CVM) mais o `cad_fi_hist`. |
 | BR-SRC-06 | CDI: requisições em janelas que respeitem o limite da API; reconsulta dos últimos 10 dias úteis a cada execução (absorve retificação). |
 
 ## BR-RUN — Execução

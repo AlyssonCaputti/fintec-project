@@ -54,10 +54,11 @@ def test_br_src_05_daily_window_is_current_and_previous_month() -> None:
 def test_br_src_05_weekly_window_is_m2_to_m11() -> None:
     keys = planned_keys(ExtractionMode.WEEKLY)
 
-    competences = [competence for _, competence in keys]
+    competences = [competence for source, competence in keys if source == "fund_daily_report"]
     assert competences[0] == "2026-09"
     assert competences[-1] == "2025-12"
     assert len(competences) == 10
+    assert ("legacy_fund_registry_history", "snapshot") in keys
 
 
 def test_backfill_uses_yearly_history_before_2021_and_monthly_after() -> None:
