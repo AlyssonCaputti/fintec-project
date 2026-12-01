@@ -1,6 +1,6 @@
 # ADR-0006 — Retenção dos snapshots do cadastro na landing (LGPD)
 
-- Status: Aceita — restrição de acesso e HMAC do CPF do gestor implementados; expurgo pendente (Fase 3b); RBAC na nuvem pendente (Fase 7)
+- Status: Aceita — restrição de acesso e HMAC do CPF do gestor implementados; expurgo implementado (Fase 3b); RBAC na nuvem pendente (Fase 7)
 - Data: 2026-11-29
 
 ## Contexto
@@ -31,5 +31,5 @@ Opção 3:
 
 ## Consequências
 - O SCD2 da Silver passa a ser o único registro do histórico de gestores e diretores além de 90 dias — mais um motivo para o teste de reconstrução da Fase 3 comparar checksums lógicos dentro da janela.
-- Até a Fase 3b o expurgo não roda: hoje só existe a captura da fase 1, bem dentro do prazo. A implementação depende do registro de consumo da Silver, que está em desenvolvimento noutra branch.
+- O expurgo roda no fim de cada `make silver`, sob a trava da etapa. A versão mais nova de cada fonte nunca é apagada, mesmo vencida: é o ponto de partida do reprocessamento. O bruto de `legacy_fund_registry_history` só entra no expurgo quando a Silver passar a consumi-lo (BR-SCD-04).
 - O informe diário e o CDI não têm dado pessoal e continuam sem prazo na landing; a retenção da Bronze do informe é outra decisão, que espera a medição do ritmo de republicação.

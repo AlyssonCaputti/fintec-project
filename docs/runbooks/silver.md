@@ -34,3 +34,11 @@ Logs: JSON em stderr com `run_id`; eventos `competência processada na silver` (
 
 ## Reprocessar do zero
 `--full-rebuild` recalcula todas as competências no lugar e dá o mesmo checksum lógico do incremental. Para começar de diretório vazio, aponte `FINFLOW_DATA_DIR` para um diretório com a Bronze e uma cópia do banco de controle; nunca apague linhas de controle.
+
+## CDI e cadastro
+
+`make silver` também leva para a Silver o CDI (`silver.cdi_daily`, por mês) e o cadastro (`silver.fund_registry_scd2` e `silver.fund_manager_scd2`, por snapshot), depois de `make bronze` ter ingerido essas fontes.
+
+- **CDI:** item fora do contrato vai para `silver.quarantine` (entidade `cdi_daily`) com `NUMERIC_OVERFLOW`, `INVALID_NUMBER`, `INVALID_DATE`, `MALFORMED_LINE` ou `DUPLICATE_IN_FILE`; os demais dias seguem.
+- **Cadastro:** exige `FINFLOW_PII_KEY` com pelo menos 32 bytes no ambiente. Sem ela a etapa para antes de ler qualquer CPF. Snapshot mais antigo que um já aplicado é recusado; para reaplicar o histórico, `make silver ARGS="--full-rebuild"` (só reaplica o que ainda está na Bronze, e o expurgo de 90 dias tira o resto, ADR-0006).
+- **Expurgo:** ao fim da execução, o bruto do cadastro consumido há mais de 90 dias sai da landing e da Bronze; cada arquivo fica registrado em `retention_purges` e no log com o motivo `LGPD_RETENTION`.
