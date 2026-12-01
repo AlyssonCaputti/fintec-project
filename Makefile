@@ -28,7 +28,7 @@ SPARK_RUN := $(SPARK_SHELL) scripts/spark/run.sh
 .PHONY: setup lock lint format test security extract profile freshness clean
 .PHONY: setup-spark lock-spark test-spark bronze silver export
 .PHONY: setup-dbt lock-dbt test-dbt dbt dbt-docs dbt-calendar
-.PHONY: setup-airflow lock-airflow dag-test airflow
+.PHONY: setup-airflow lock-airflow dag-test airflow demo
 
 setup:
 	$(BOOTSTRAP_PYTHON) -m venv .venv
@@ -124,6 +124,11 @@ dag-test:
 # Sobe o Airflow standalone lendo as DAGs de orchestration/dags (interface em localhost:8080).
 airflow:
 	AIRFLOW_HOME=$(CURDIR)/data/airflow AIRFLOW__CORE__DAGS_FOLDER=$(CURDIR)/orchestration/dags 		AIRFLOW__CORE__LOAD_EXAMPLES=False FINFLOW_HOME=$(CURDIR) 		.venv-airflow/bin/airflow standalone
+
+# Fluxo mínimo sem rede e sem Spark: fixtures → export Parquet → dbt → resumo da Gold.
+# Precisa do ambiente do dbt (make setup-dbt); o resultado fica em data/demo.
+demo:
+	PYTHONPATH=. $(PYTHON) scripts/demo/run_demo.py $(ARGS)
 
 clean:
 	$(PYTHON) -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('.pytest_cache', '.ruff_cache', 'build')]"
