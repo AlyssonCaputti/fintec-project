@@ -26,8 +26,6 @@ from finflow.ops.bronze_ingestion_registry import (
     PendingFileVersion,
 )
 
-# Mesmos nomes do catálogo da extração; a Bronze conversa com ela só pelo banco de controle.
-FUND_DAILY_REPORT_SOURCES = ("fund_daily_report", "fund_daily_report_history")
 # Sem espaço, a versão falha inteira e continua pendente para a próxima execução.
 VERSION_LEVEL_ERRORS = (LandingIntegrityError, CorruptedArchiveError, InsufficientDiskSpaceError)
 
@@ -42,6 +40,15 @@ class BronzeRunSummary:
     @property
     def has_failures(self) -> bool:
         return self.failed_units > 0
+
+    @classmethod
+    def total(cls, summaries: Sequence["BronzeRunSummary"]) -> "BronzeRunSummary":
+        return cls(
+            ingested_csvs=sum(summary.ingested_csvs for summary in summaries),
+            quarantined_csvs=sum(summary.quarantined_csvs for summary in summaries),
+            failed_units=sum(summary.failed_units for summary in summaries),
+            rows_written=sum(summary.rows_written for summary in summaries),
+        )
 
 
 class BronzeIngestor:

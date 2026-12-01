@@ -4,7 +4,8 @@ import argparse
 import sys
 from collections.abc import Sequence
 
-from finflow.bronze.ingestor import FUND_DAILY_REPORT_SOURCES, BronzeIngestor, BronzeRunSummary
+from finflow.bronze.ingestor import BronzeIngestor, BronzeRunSummary
+from finflow.bronze.source_profiles import ALL_PROFILES, BronzeSourceProfile
 from finflow.bronze.writer import BronzeTableWriter
 from finflow.common.cli import RunStatus, run_cli_step
 from finflow.common.clock import SystemClock
@@ -17,6 +18,8 @@ from finflow.ops.step_lock import StepLock
 
 STEP_NAME = "bronze"
 BRONZE_STAGING_DIRECTORY_NAME = "bronze"
+# Mesmos nomes do catálogo da extração; a Bronze conversa com ela só pelo banco de controle.
+ALL_SOURCES = tuple(source for profile in ALL_PROFILES for source in profile.sources)
 
 
 def parse_arguments(arguments: Sequence[str]) -> argparse.Namespace:
@@ -24,8 +27,8 @@ def parse_arguments(arguments: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--env", help="ambiente de configuração (padrão: FINFLOW_ENV)")
     parser.add_argument(
         "--source",
-        choices=FUND_DAILY_REPORT_SOURCES,
-        help="limita a uma fonte (padrão: todas as do informe diário)",
+        choices=ALL_SOURCES,
+        help="limita a uma fonte (padrão: informe diário, cadastro e CDI)",
     )
     return parser.parse_args(arguments)
 
@@ -35,6 +38,7 @@ def build_ingestor(
     registry: BronzeIngestionRegistry,
     writer: BronzeTableWriter,
     sources: Sequence[str],
+    profile: BronzeSourceProfile,
 ) -> BronzeIngestor:
     return BronzeIngestor(
         registry=registry,
@@ -43,6 +47,7 @@ def build_ingestor(
         staging_directory=settings.staging_directory / BRONZE_STAGING_DIRECTORY_NAME,
         clock=SystemClock(),
         sources=sources,
+        profile=profile,
     )
 
 
@@ -53,7 +58,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
 def run_bronze(parsed_arguments: argparse.Namespace, run_id: str) -> RunStatus:
     settings = load_settings(parsed_arguments.env)
-    sources = (parsed_arguments.source,) if parsed_arguments.source else FUND_DAILY_REPORT_SOURCES
+    sources = (parsed_arguments.source,) if parsed_arguments.source else ALL_SOURCES
     run_start = PipelineRunStart(
         run_id=run_id,
         pipeline=STEP_NAME,
@@ -86,14 +91,21 @@ def ingest_with_spark(
 ) -> BronzeRunSummary:
     # O PySpark só existe na venv do WSL. Importando aqui, o caminho de controle da CLI
     # (argumentos, nada pendente, trava) roda e é testado sem ele.
-    from finflow.bronze.delta_writer import BRONZE_TABLE_NAME, DeltaBronzeWriter
+    from finflow.bronze.delta_writer import DeltaBronzeWriter
     from finflow.spark import build_spark_session
 
     spark = build_spark_session(settings.spark)
     try:
-        table_path = settings.lakehouse_directory / "bronze" / BRONZE_TABLE_NAME
-        writer = DeltaBronzeWriter(spark, table_path)
-        return build_ingestor(settings, registry, writer, sources).ingest(run_id)
+        summaries = []
+        for profile in ALL_PROFILES:
+            profile_sources = [source for source in sources if source in profile.sources]
+            if not profile_sources or not registry.pending_versions(profile_sources):
+                continue
+            table_path = settings.lakehouse_directory / "bronze" / profile.table_name
+            writer = DeltaBronzeWriter(spark, table_path, profile)
+            ingestor = build_ingestor(settings, registry, writer, profile_sources, profile)
+            summaries.append(ingestor.ingest(run_id))
+        return BronzeRunSummary.total(summaries)
     finally:
         spark.stop()
 
