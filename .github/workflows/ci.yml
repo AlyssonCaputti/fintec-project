@@ -32,8 +32,8 @@ jobs:
 
       - name: Lint
         run: |
-          python -m ruff check src tests scripts
-          python -m ruff format --check src tests scripts
+          python -m ruff check src tests scripts orchestration
+          python -m ruff format --check src tests scripts orchestration
 
       - name: Testes
         # O piso de cobertura (fail_under) fica no pyproject.toml, o mesmo do make test.

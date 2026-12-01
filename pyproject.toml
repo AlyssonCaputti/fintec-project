@@ -44,7 +44,7 @@ where = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src", "tests"]
+src = ["src", "tests", "orchestration/dags"]
 
 [tool.ruff.lint]
 select = [
@@ -74,6 +74,8 @@ max-complexity = 8
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# As DAGs não são um pacote: o Airflow põe a pasta delas no sys.path, e os testes fazem o mesmo.
+pythonpath = ["orchestration/dags"]
 addopts = "-ra --strict-markers"
 markers = [
     "network: acessa a internet de verdade (fora da suíte padrão)",

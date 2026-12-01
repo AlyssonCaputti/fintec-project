@@ -40,12 +40,12 @@ lock:
 		--output-file $(LOCK_FILE) pyproject.toml
 
 lint:
-	$(PYTHON) -m ruff check src tests scripts
-	$(PYTHON) -m ruff format --check src tests scripts
+	$(PYTHON) -m ruff check src tests scripts orchestration
+	$(PYTHON) -m ruff format --check src tests scripts orchestration
 
 format:
-	$(PYTHON) -m ruff check --fix src tests scripts
-	$(PYTHON) -m ruff format src tests scripts
+	$(PYTHON) -m ruff check --fix src tests scripts orchestration
+	$(PYTHON) -m ruff format src tests scripts orchestration
 
 test:
 	$(PYTHON) -m pytest -m "not network and not spark and not dbt" --cov=finflow
