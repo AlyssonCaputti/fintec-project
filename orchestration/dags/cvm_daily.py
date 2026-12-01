@@ -1,5 +1,7 @@
 """Carga diária: competência atual e anterior, do download ao Gold."""
 
+# O Airflow, no modo seguro de descoberta, só lê arquivos que citam "airflow" e "dag"; sem esta
+# linha o scheduler ignoraria esta DAG em silêncio.
 from dag_factory import PipelineDagSpec, build_pipeline_dag
 
 dag = build_pipeline_dag(
