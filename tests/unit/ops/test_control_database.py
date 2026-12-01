@@ -18,6 +18,7 @@ EXPECTED_TABLES = {
     "bronze_ingestions",
     "silver_consumptions",
     "pipeline_runs",
+    "retention_purges",
 }
 
 

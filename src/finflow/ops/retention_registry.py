@@ -1,19 +1,13 @@
 """Fatos de expurgo dos snapshots brutos do cadastro (ADR-0006) e as versões elegíveis a ele."""
 
 import sqlite3
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from finflow.ops.bronze_ingestion_registry import (
-    SCHEMA_STATEMENTS as BRONZE_INGESTION_SCHEMA_STATEMENTS,
-)
-from finflow.ops.silver_consumption_registry import (
-    SCHEMA_STATEMENTS as SILVER_CONSUMPTION_SCHEMA_STATEMENTS,
-)
-from finflow.ops.source_file_registry import SCHEMA_STATEMENTS as SOURCE_FILE_SCHEMA_STATEMENTS
+from finflow.ops.control_database import connect_control_database
 
 LGPD_RETENTION = "LGPD_RETENTION"
 
@@ -40,35 +34,6 @@ class PurgedSnapshot:
     purged_at: datetime
     reason: str = LGPD_RETENTION
 
-
-SCHEMA_STATEMENTS = (
-    """
-    CREATE TABLE IF NOT EXISTS retention_purges (
-        purge_id            INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_id              TEXT NOT NULL,
-        source              TEXT NOT NULL,
-        source_file_sha256  TEXT NOT NULL,
-        snapshot_date       TEXT NOT NULL,
-        landing_path        TEXT NOT NULL,
-        reason              TEXT NOT NULL,
-        purged_at           TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE UNIQUE INDEX IF NOT EXISTS uq_retention_purges_version
-        ON retention_purges (source_file_sha256)
-    """,
-    """
-    CREATE TRIGGER IF NOT EXISTS retention_purges_no_update
-    BEFORE UPDATE ON retention_purges
-    BEGIN SELECT RAISE(ABORT, 'retention_purges é append-only'); END
-    """,
-    """
-    CREATE TRIGGER IF NOT EXISTS retention_purges_no_delete
-    BEFORE DELETE ON retention_purges
-    BEGIN SELECT RAISE(ABORT, 'retention_purges é append-only'); END
-    """,
-)
 
 # Consumida por inteiro = todo CSV INGESTED da versão tem consumo da entidade. A chegada e o
 # Last-Modified vêm do primeiro DOWNLOADED, como no resto do banco de controle.
@@ -119,15 +84,6 @@ class RetentionRegistry:
 
     def __init__(self, database_path: Path) -> None:
         self._database_path = database_path
-        database_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
-            for statement in (
-                *SOURCE_FILE_SCHEMA_STATEMENTS,
-                *BRONZE_INGESTION_SCHEMA_STATEMENTS,
-                *SILVER_CONSUMPTION_SCHEMA_STATEMENTS,
-                *SCHEMA_STATEMENTS,
-            ):
-                connection.execute(statement)
 
     def consumed_versions(self, entity: str, sources: Sequence[str]) -> list[ConsumedVersion]:
         query = SELECT_CONSUMED_VERSIONS.format(source_placeholders=", ".join("?" * len(sources)))
@@ -179,11 +135,5 @@ class RetentionRegistry:
             for run_id, source, sha256, snapshot_date, landing_path, reason, purged_at in rows
         ]
 
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self._database_path)
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
+    def _connect(self) -> AbstractContextManager[sqlite3.Connection]:
+        return connect_control_database(self._database_path)

@@ -193,4 +193,34 @@ BASELINE = (
     """,
 )
 
-MIGRATIONS = (BASELINE,)
+# Migração 2: fatos de expurgo dos snapshots brutos do cadastro (ADR-0006).
+RETENTION_PURGES = (
+    """
+    CREATE TABLE IF NOT EXISTS retention_purges (
+        purge_id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id              TEXT NOT NULL,
+        source              TEXT NOT NULL,
+        source_file_sha256  TEXT NOT NULL,
+        snapshot_date       TEXT NOT NULL,
+        landing_path        TEXT NOT NULL,
+        reason              TEXT NOT NULL,
+        purged_at           TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_retention_purges_version
+        ON retention_purges (source_file_sha256)
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS retention_purges_no_update
+    BEFORE UPDATE ON retention_purges
+    BEGIN SELECT RAISE(ABORT, 'retention_purges é append-only'); END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS retention_purges_no_delete
+    BEFORE DELETE ON retention_purges
+    BEGIN SELECT RAISE(ABORT, 'retention_purges é append-only'); END
+    """,
+)
+
+MIGRATIONS = (BASELINE, RETENTION_PURGES)
