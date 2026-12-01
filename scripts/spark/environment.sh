@@ -15,3 +15,6 @@ export PYSPARK_PYTHON="$FINFLOW_SPARK_PYTHON"
 export PYSPARK_DRIVER_PYTHON="$FINFLOW_SPARK_PYTHON"
 # O mesmo código é importado pelo Windows e pelo WSL; não quero os dois disputando __pycache__.
 export PYTHONDONTWRITEBYTECODE=1
+# A venv tem instalação editável de um worktree só; o código executado deve ser o do checkout atual.
+FINFLOW_REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+export PYTHONPATH="$FINFLOW_REPOSITORY_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
