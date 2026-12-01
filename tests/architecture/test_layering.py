@@ -17,7 +17,7 @@ ALLOWED_DEPENDENCIES: dict[str, frozenset[str]] = {
     "bronze": frozenset({"common", "contracts", "ops", "spark"}),
     "silver": frozenset({"common", "contracts", "ops", "spark"}),
     "reconciliation": frozenset({"common", "contracts", "ops", "spark"}),
-    "export": frozenset({"common", "ops", "spark"}),
+    "export": frozenset({"common", "contracts", "ops", "spark"}),
     "storage": frozenset({"common"}),
 }
 

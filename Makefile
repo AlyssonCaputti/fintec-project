@@ -25,7 +25,7 @@ endif
 SPARK_RUN := $(SPARK_SHELL) scripts/spark/run.sh
 
 .PHONY: setup lock lint format test security extract profile freshness clean
-.PHONY: setup-spark lock-spark test-spark bronze silver
+.PHONY: setup-spark lock-spark test-spark bronze silver export
 .PHONY: setup-dbt lock-dbt test-dbt dbt dbt-docs dbt-calendar
 
 setup:
@@ -76,6 +76,9 @@ test-spark:
 
 bronze:
 	$(SPARK_RUN) -m finflow.bronze $(ARGS)
+
+export:
+	$(SPARK_RUN) -m finflow.export $(ARGS)
 
 silver:
 	$(SPARK_RUN) -m finflow.silver $(ARGS)

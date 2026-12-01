@@ -59,6 +59,10 @@ class Settings:
         return self.data_directory / "lakehouse"
 
     @property
+    def export_directory(self) -> Path:
+        return self.data_directory / "export"
+
+    @property
     def staging_directory(self) -> Path:
         return self.data_directory / "staging"
 
