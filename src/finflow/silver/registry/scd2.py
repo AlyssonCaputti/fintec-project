@@ -41,16 +41,52 @@ def attribute_hash(attributes: Attributes) -> str:
     return hashlib.sha256(canonical_text.encode("utf-8")).hexdigest()
 
 
+@dataclass(frozen=True)
+class HistoryStep:
+    """Estado vigente depois de um snapshot e as versões que ele fechou."""
+
+    current: dict[EntityKey, Scd2Version]
+    closed: list[Scd2Version]
+
+
 def build_scd2_versions(snapshots: Iterable[RegistrySnapshot]) -> list[Scd2Version]:
     """Reconstrói todas as versões; o resultado depende só dos snapshots, não de execuções."""
+    current: dict[EntityKey, Scd2Version] = {}
     closed_versions: list[Scd2Version] = []
-    current_by_key: dict[EntityKey, Scd2Version] = {}
     previous_date: date | None = None
     for snapshot in snapshots:
         _require_increasing(previous_date, snapshot.snapshot_date)
         previous_date = snapshot.snapshot_date
-        _apply_snapshot(snapshot, current_by_key, closed_versions)
-    return [*closed_versions, *current_by_key.values()]
+        step = advance_versions(current, snapshot)
+        current = step.current
+        closed_versions.extend(step.closed)
+    return [*closed_versions, *current.values()]
+
+
+def advance_versions(
+    current_versions: Mapping[EntityKey, Scd2Version], snapshot: RegistrySnapshot
+) -> HistoryStep:
+    """Aplica um snapshot ao estado vigente; serve ao incremental, que parte do que a Silver tem.
+
+    Snapshot não posterior às versões abertas não entra: o histórico não volta no tempo.
+    """
+    for version in current_versions.values():
+        _require_increasing(version.valid_from, snapshot.snapshot_date)
+    current = dict(current_versions)
+    closed: list[Scd2Version] = []
+    for entity_key, attributes in snapshot.records.items():
+        existing = current.get(entity_key)
+        if existing is None:
+            current[entity_key] = _open_version(entity_key, attributes, snapshot)
+        elif existing.attr_hash == attribute_hash(attributes):
+            current[entity_key] = replace(existing, absent_since=None)
+        else:
+            closed.append(_close_version(existing, snapshot.snapshot_date))
+            current[entity_key] = _open_version(entity_key, attributes, snapshot)
+    for entity_key, existing in current.items():
+        if entity_key not in snapshot.records and existing.absent_since is None:
+            current[entity_key] = replace(existing, absent_since=snapshot.snapshot_date)
+    return HistoryStep(current, closed)
 
 
 def _require_increasing(previous_date: date | None, snapshot_date: date) -> None:
@@ -58,25 +94,6 @@ def _require_increasing(previous_date: date | None, snapshot_date: date) -> None
         raise SnapshotOrderError(
             f"snapshot de {snapshot_date.isoformat()} depois de {previous_date.isoformat()}"
         )
-
-
-def _apply_snapshot(
-    snapshot: RegistrySnapshot,
-    current_by_key: dict[EntityKey, Scd2Version],
-    closed_versions: list[Scd2Version],
-) -> None:
-    for entity_key, attributes in snapshot.records.items():
-        current = current_by_key.get(entity_key)
-        if current is None:
-            current_by_key[entity_key] = _open_version(entity_key, attributes, snapshot)
-        elif current.attr_hash == attribute_hash(attributes):
-            current_by_key[entity_key] = replace(current, absent_since=None)
-        else:
-            closed_versions.append(_close_version(current, snapshot.snapshot_date))
-            current_by_key[entity_key] = _open_version(entity_key, attributes, snapshot)
-    for entity_key, current in current_by_key.items():
-        if entity_key not in snapshot.records and current.absent_since is None:
-            current_by_key[entity_key] = replace(current, absent_since=snapshot.snapshot_date)
 
 
 def _open_version(

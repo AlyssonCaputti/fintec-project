@@ -9,6 +9,7 @@ from finflow.silver.registry.scd2 import (
     OPEN_ENDED,
     RegistrySnapshot,
     Scd2Version,
+    advance_versions,
     attribute_hash,
     build_scd2_versions,
 )
@@ -155,3 +156,35 @@ def test_snapshots_must_come_in_strictly_increasing_date_order(second_date: date
 
 def test_no_snapshots_means_no_versions() -> None:
     assert build_scd2_versions([]) == []
+
+
+def test_applying_snapshots_one_at_a_time_gives_the_same_history_as_all_at_once() -> None:
+    snapshots = [
+        _snapshot(JANUARY, fund=_status("A"), other=_status("B")),
+        _snapshot(FEBRUARY, fund=_status("C")),
+        _snapshot(MARCH, fund=_status("C"), other=_status("D")),
+    ]
+    current: dict = {}
+    closed: list[Scd2Version] = []
+    for snapshot in snapshots:
+        step = advance_versions(current, snapshot)
+        current, closed = step.current, [*closed, *step.closed]
+
+    incremental = sorted([*closed, *current.values()], key=repr)
+    assert incremental == sorted(build_scd2_versions(snapshots), key=repr)
+
+
+def test_advancing_does_not_change_the_state_it_received() -> None:
+    first = advance_versions({}, _snapshot(JANUARY, fund=_status("A")))
+    before = dict(first.current)
+
+    advance_versions(first.current, _snapshot(FEBRUARY, fund=_status("B")))
+
+    assert first.current == before
+
+
+def test_snapshot_older_than_the_open_versions_is_refused() -> None:
+    first = advance_versions({}, _snapshot(FEBRUARY, fund=_status("A")))
+
+    with pytest.raises(SnapshotOrderError):
+        advance_versions(first.current, _snapshot(JANUARY, fund=_status("A")))
