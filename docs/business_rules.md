@@ -84,6 +84,7 @@ Nada é descartado silenciosamente: rejeitado → `silver.quarantine` com códig
 | BR-SCD-03 | Entidade ausente em um snapshot não é apagada: recebe `flag_absent_since`; situação "Cancelado" vem do próprio campo. |
 | BR-SCD-04 | `cad_fi_hist` alimenta o histórico anterior ao início das capturas, marcado `source='ICVM555_HIST'`. |
 | BR-SCD-05 | Join informe × cadastro é temporal: versão cujo intervalo contém `reference_date`. |
+| BR-SCD-06 | Hierarquia resolvida para a chave da série do informe: fundo e classe usam `(CNPJ, '')`, subclasse usa `(CNPJ da classe, ID_Subclasse)`; classe e subclasse herdam administrador e gestores do fundo do mesmo snapshot. Classe sem fundo e subclasse sem classe vão para a quarentena `ORPHAN_HIERARCHY`, sem a linha bruta (BR-LGPD-02). |
 
 ## BR-LGPD — Dados pessoais
 | ID | Regra |
