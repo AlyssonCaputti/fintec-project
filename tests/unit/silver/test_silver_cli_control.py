@@ -1,7 +1,7 @@
 """Caminho de controle da CLI da Silver, sem Spark: a transformação é substituída."""
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -39,12 +39,18 @@ def database_path(data_directory: Path) -> Path:
     return data_directory / "ops" / "control.sqlite3"
 
 
-def record_ingested_csv(data_directory: Path, sha256: str, competence: str, member: str) -> None:
-    landing_path = f"fund_daily_report/{competence}/{sha256}.zip"
+def record_ingested_csv(
+    data_directory: Path,
+    sha256: str,
+    competence: str,
+    member: str,
+    source: str = "fund_daily_report",
+) -> None:
+    landing_path = f"{source}/{competence}/{sha256}.zip"
     SourceFileRegistry(database_path(data_directory)).record(
         FileCheck(
             run_id="extract-run",
-            source="fund_daily_report",
+            source=source,
             competence=competence,
             url=f"https://example.test/{competence}.zip",
             status=FileCheckStatus.DOWNLOADED,
@@ -54,7 +60,7 @@ def record_ingested_csv(data_directory: Path, sha256: str, competence: str, memb
             landing_path=landing_path,
         )
     )
-    version = PendingFileVersion("fund_daily_report", competence, sha256, None, landing_path)
+    version = PendingFileVersion(source, competence, sha256, None, landing_path)
     BronzeIngestionRegistry(database_path(data_directory)).record(
         [
             BronzeIngestion(
@@ -149,6 +155,104 @@ def test_failed_competence_exits_with_one_and_is_recorded_br_run_02(
     assert run is not None
     assert (run.pipeline, run.status) == ("silver", RunStatus.PARTIAL)
     assert run.parameters == {"full_rebuild": True}
+
+
+def test_cdi_months_with_unconsumed_versions_are_transformed_on_their_own(
+    data_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_ingested_csv(data_directory, "ccc", "2023-12", "sgs_12.json", "cdi_daily_rate")
+    fund_daily_partitions = replace_spark_transformation(monkeypatch)
+    requested_cdi_partitions: list[list[str]] = []
+
+    def transform_cdi_without_spark(
+        settings: Settings,
+        registry: SilverConsumptionRegistry,
+        versions: Sequence[CsvVersion],
+        partitions: Sequence[str],
+        run_id: str,
+    ) -> RunStatus:
+        requested_cdi_partitions.append(list(partitions))
+        return RunStatus.SUCCEEDED
+
+    monkeypatch.setattr(silver_cli, "transform_cdi_with_spark", transform_cdi_without_spark)
+
+    assert silver_cli.main(["--env", "development"]) == ExitCode.SUCCESS
+    assert fund_daily_partitions == []
+    assert requested_cdi_partitions == [["2023-12"]]
+
+
+def test_registry_snapshots_not_yet_applied_are_transformed_by_date(
+    data_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_ingested_csv(data_directory, "rrr", "snapshot", "registro_fundo.csv", "fund_registry")
+    record_ingested_csv(data_directory, "sss", "snapshot", "cad_fi.csv", "legacy_fund_registry")
+    replace_spark_transformation(monkeypatch)
+    requested: list[tuple[str, list[str], bool]] = []
+
+    def transform_registry_without_spark(
+        settings: Settings,
+        registry: SilverConsumptionRegistry,
+        spec: object,
+        versions: Sequence[CsvVersion],
+        snapshot_dates: Sequence[str],
+        full_rebuild: bool,
+        run_id: str,
+    ) -> RunStatus:
+        requested.append((spec.entity, list(snapshot_dates), full_rebuild))
+        return RunStatus.SUCCEEDED
+
+    monkeypatch.setattr(
+        silver_cli, "transform_registry_with_spark", transform_registry_without_spark
+    )
+
+    assert silver_cli.main(["--env", "development"]) == ExitCode.SUCCESS
+    assert requested == [
+        ("fund_registry", ["2024-11-30"], False),
+        ("legacy_fund_registry", ["2024-11-30"], False),
+    ]
+
+
+def test_expired_registry_snapshot_is_purged_and_its_bronze_rows_are_removed(
+    data_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_ingested_csv(data_directory, "old", "snapshot", "registro_fundo.csv", "fund_registry")
+    record_ingested_csv(data_directory, "new", "snapshot", "registro_fundo.csv", "fund_registry")
+    SilverConsumptionRegistry(database_path(data_directory)).record(
+        [
+            SilverConsumption(
+                "old-run",
+                "fund_registry",
+                sha256,
+                "registro_fundo.csv",
+                "2024-11-30",
+                RECORDED_AT - timedelta(days=120),
+            )
+            for sha256 in ("old", "new")
+        ]
+    )
+    replace_spark_transformation(monkeypatch)
+    purged_shas: list[list[str]] = []
+
+    def purge_without_spark(settings: Settings, spec: object, purged: Sequence[object]) -> None:
+        purged_shas.append([item.source_file_sha256 for item in purged])
+
+    monkeypatch.setattr(silver_cli, "purge_bronze_with_spark", purge_without_spark)
+
+    assert silver_cli.main(["--env", "development"]) == ExitCode.SUCCESS
+    assert purged_shas == [["old"]]
+
+
+def test_partial_cdi_makes_the_whole_silver_partial(
+    data_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_ingested_csv(data_directory, "bbb", "2023-12", DECEMBER_MEMBER)
+    record_ingested_csv(data_directory, "ccc", "2023-12", "sgs_12.json", "cdi_daily_rate")
+    replace_spark_transformation(monkeypatch)
+    monkeypatch.setattr(
+        silver_cli, "transform_cdi_with_spark", lambda *arguments: RunStatus.PARTIAL
+    )
+
+    assert silver_cli.main(["--env", "development"]) == ExitCode.PARTIAL_FAILURE
 
 
 def test_second_silver_exits_with_four_without_choosing_partitions_br_run_04(

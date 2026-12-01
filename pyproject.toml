@@ -89,6 +89,10 @@ source = ["finflow"]
 # Módulos que só executam com Spark; quem cobre são os testes do make test-spark.
 omit = [
     "*/bronze/delta_writer.py",
+    "*/silver/cdi/transformer.py",
+    "*/silver/registry/bronze_purge.py",
+    "*/silver/registry/tables.py",
+    "*/silver/registry/transformer.py",
     "*/silver/checksum.py",
     "*/silver/fund_daily/history.py",
     "*/silver/fund_daily/parsing.py",
