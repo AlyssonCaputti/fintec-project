@@ -14,6 +14,19 @@ class ConfigurationError(FinFlowError):
     """Configuração ausente ou inválida."""
 
 
+class JarChecksumError(FinFlowError):
+    """Jar do Delta cujo SHA-256 difere do valor fixado na configuração."""
+
+    def __init__(self, jar_url: str, expected_sha256: str, actual_sha256: str) -> None:
+        super().__init__(
+            f"checksum do jar diverge ({jar_url}): esperado {expected_sha256}, "
+            f"obtido {actual_sha256}; o jar não será usado"
+        )
+        self.jar_url = jar_url
+        self.expected_sha256 = expected_sha256
+        self.actual_sha256 = actual_sha256
+
+
 class SourceUnavailableError(FinFlowError):
     """A fonte respondeu com um erro que não adianta tentar de novo."""
 

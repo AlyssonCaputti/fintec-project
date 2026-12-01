@@ -1,3 +1,5 @@
+import dataclasses
+import logging
 from datetime import date
 
 import pytest
@@ -9,10 +11,12 @@ from finflow.common.holiday_calendar_config import (
     HolidayCalendarConfig,
     OneOffHoliday,
 )
+from finflow.common.logging import get_run_logger
 from finflow.contracts.business_calendar import (
     BusinessCalendar,
     easter_sunday,
     expand_holiday_dates,
+    warn_if_coverage_ending,
 )
 
 # Mesmas regras de configs/calendars/national_holidays.yaml, montadas aqui para o teste
@@ -204,3 +208,82 @@ def test_navigation_does_not_cross_coverage_edges(business_calendar: BusinessCal
 def test_holiday_outside_coverage_is_rejected() -> None:
     with pytest.raises(CalendarCoverageError):
         BusinessCalendar([date(2030, 1, 1)], first_year=2026, last_year=2027)
+
+
+def calendar_covering_until(last_year: int, warning_months: int = 6) -> BusinessCalendar:
+    return BusinessCalendar((), first_year=2020, last_year=last_year, warning_months=warning_months)
+
+
+@pytest.mark.parametrize(
+    ("today", "expected_months_left"),
+    [
+        (date(2026, 11, 30), 13),
+        (date(2027, 1, 1), 11),
+        (date(2027, 6, 15), 6),
+        (date(2027, 12, 31), 0),
+        (date(2028, 1, 1), -1),
+    ],
+)
+def test_coverage_months_left_counts_whole_months_after_the_current_one(
+    today: date, expected_months_left: int
+) -> None:
+    assert calendar_covering_until(2027).coverage_months_left(today) == expected_months_left
+
+
+def test_no_warning_while_coverage_has_at_least_the_configured_months(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    logger = get_run_logger("test.calendar", "run-1")
+
+    with caplog.at_level(logging.WARNING):
+        warned = warn_if_coverage_ending(calendar_covering_until(2027), date(2027, 6, 30), logger)
+
+    assert warned is False
+    assert caplog.records == []
+
+
+def test_warning_when_coverage_ends_in_less_than_the_configured_months(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    logger = get_run_logger("test.calendar", "run-1")
+
+    with caplog.at_level(logging.WARNING):
+        warned = warn_if_coverage_ending(calendar_covering_until(2027), date(2027, 7, 1), logger)
+
+    assert warned is True
+    (record,) = caplog.records
+    assert record.levelno == logging.WARNING
+    assert record.context == {
+        "event": "calendar_coverage_ending",
+        "last_covered_year": 2027,
+        "months_left": 5,
+        "warning_months": 6,
+        "run_id": "run-1",
+    }
+
+
+def test_warning_threshold_is_configurable(caplog: pytest.LogCaptureFixture) -> None:
+    logger = get_run_logger("test.calendar", "run-1")
+    short_notice_calendar = calendar_covering_until(2027, warning_months=2)
+
+    with caplog.at_level(logging.WARNING):
+        early = warn_if_coverage_ending(short_notice_calendar, date(2027, 7, 1), logger)
+        late = warn_if_coverage_ending(short_notice_calendar, date(2027, 11, 1), logger)
+
+    assert (early, late) == (False, True)
+
+
+def test_exhausted_coverage_also_warns(caplog: pytest.LogCaptureFixture) -> None:
+    logger = get_run_logger("test.calendar", "run-1")
+
+    with caplog.at_level(logging.WARNING):
+        warned = warn_if_coverage_ending(calendar_covering_until(2027), date(2028, 3, 1), logger)
+
+    assert warned is True
+    assert caplog.records[0].context["months_left"] < 0
+
+
+def test_calendar_from_config_takes_the_warning_threshold_from_the_config() -> None:
+    config = dataclasses.replace(NATIONAL_HOLIDAY_RULES, warning_months=9)
+
+    assert BusinessCalendar.from_config(config).warning_months == 9

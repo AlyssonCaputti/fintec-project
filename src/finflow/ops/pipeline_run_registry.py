@@ -2,14 +2,15 @@
 
 import json
 import sqlite3
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
 from finflow.common.cli import RunStatus
+from finflow.ops.control_database import connect_control_database
 
 
 class PipelineTrigger(StrEnum):
@@ -42,57 +43,6 @@ class PipelineRunSummary:
     finished_at: str | None
 
 
-_STATUS_VALUES = ", ".join(f"'{status.value}'" for status in RunStatus)
-_TRIGGER_VALUES = ", ".join(f"'{trigger.value}'" for trigger in PipelineTrigger)
-
-SCHEMA_STATEMENTS = (
-    f"""
-    CREATE TABLE IF NOT EXISTS pipeline_runs (
-        event_id     INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_id       TEXT NOT NULL,
-        pipeline     TEXT NOT NULL,
-        event        TEXT NOT NULL CHECK (event IN ('run_started', 'run_finished')),
-        status       TEXT NOT NULL CHECK (status IN ({_STATUS_VALUES})),
-        trigger      TEXT CHECK (trigger IN ({_TRIGGER_VALUES})),
-        parameters   TEXT,
-        recorded_at  TEXT NOT NULL,
-        CHECK ((event = 'run_started') = (status = 'RUNNING')),
-        CHECK (event <> 'run_started' OR (trigger IS NOT NULL AND parameters IS NOT NULL))
-    )
-    """,
-    # Cada execução começa e termina uma vez só.
-    """
-    CREATE UNIQUE INDEX IF NOT EXISTS uq_pipeline_runs_event
-        ON pipeline_runs (run_id, event)
-    """,
-    """
-    CREATE TRIGGER IF NOT EXISTS pipeline_runs_no_update
-    BEFORE UPDATE ON pipeline_runs
-    BEGIN SELECT RAISE(ABORT, 'pipeline_runs é append-only'); END
-    """,
-    """
-    CREATE TRIGGER IF NOT EXISTS pipeline_runs_no_delete
-    BEFORE DELETE ON pipeline_runs
-    BEGIN SELECT RAISE(ABORT, 'pipeline_runs é append-only'); END
-    """,
-    # O estado da execução é derivado dos eventos, nunca atualizado no lugar (SDD §5.2).
-    # RUNNING sem fim e com a trava livre = execução que morreu no meio.
-    """
-    CREATE VIEW IF NOT EXISTS pipeline_run_summary AS
-    SELECT started.run_id,
-           started.pipeline,
-           started.trigger,
-           started.parameters,
-           COALESCE(finished.status, 'RUNNING') AS status,
-           started.recorded_at AS started_at,
-           finished.recorded_at AS finished_at
-      FROM pipeline_runs AS started
-      LEFT JOIN pipeline_runs AS finished
-        ON finished.run_id = started.run_id AND finished.event = 'run_finished'
-     WHERE started.event = 'run_started'
-    """,
-)
-
 INSERT_EVENT = """
     INSERT INTO pipeline_runs (run_id, pipeline, event, status, trigger, parameters, recorded_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -110,10 +60,9 @@ class PipelineRunRegistry:
 
     def __init__(self, database_path: Path) -> None:
         self._database_path = database_path
-        database_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
-            for statement in SCHEMA_STATEMENTS:
-                connection.execute(statement)
+        # Abrir já cria e migra o banco; a falha de esquema aparece na construção.
+        with self._connect():
+            pass
 
     def record_started(self, run_start: PipelineRunStart, started_at: datetime) -> None:
         # sort_keys deixa o mesmo conjunto de parâmetros sempre com o mesmo texto.
@@ -174,11 +123,5 @@ class PipelineRunRegistry:
         with self._connect() as connection:
             connection.execute(INSERT_EVENT, event_row)
 
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self._database_path)
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
+    def _connect(self) -> AbstractContextManager[sqlite3.Connection]:
+        return connect_control_database(self._database_path)

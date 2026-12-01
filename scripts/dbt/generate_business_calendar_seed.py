@@ -6,12 +6,16 @@ Saída determinística (ordem de data, fim de linha LF): rodar de novo não muda
 """
 
 import argparse
+import sys
 from collections.abc import Iterator
 from datetime import date, timedelta
 from pathlib import Path
 
+from finflow.common.cli import RunStatus, run_cli_step
+from finflow.common.clock import SystemClock, today_in_brazil
 from finflow.common.holiday_calendar_config import load_holiday_calendar_config
-from finflow.contracts.business_calendar import BusinessCalendar
+from finflow.common.logging import RunLogger, get_run_logger
+from finflow.contracts.business_calendar import BusinessCalendar, warn_if_coverage_ending
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 HOLIDAY_CONFIG_PATH = REPOSITORY_ROOT / "configs" / "calendars" / "national_holidays.yaml"
@@ -19,6 +23,7 @@ DEFAULT_SEED_PATH = REPOSITORY_ROOT / "dbt" / "seeds" / "business_calendar.csv"
 SEED_HEADER = "calendar_date,is_weekend,is_holiday"
 FIRST_WEEKEND_WEEKDAY = 5
 ONE_DAY = timedelta(days=1)
+STEP_NAME = "business-calendar-seed"
 
 
 def render_calendar_seed(calendar: BusinessCalendar) -> str:
@@ -46,13 +51,26 @@ def write_calendar_seed(output_path: Path, holiday_config_path: Path = HOLIDAY_C
     return seed_text.count("\n") - 1
 
 
-def main() -> None:
+def warn_if_calendar_ending(holiday_config_path: Path, today: date, logger: RunLogger) -> bool:
+    """Avisa, em log estruturado, que a cobertura do calendário está perto do fim."""
+    config = load_holiday_calendar_config(holiday_config_path)
+    return warn_if_coverage_ending(BusinessCalendar.from_config(config), today, logger)
+
+
+def generate_seed(output_path: Path, run_id: str) -> RunStatus:
+    logger = get_run_logger(f"finflow.{STEP_NAME}", run_id)
+    day_count = write_calendar_seed(output_path)
+    print(f"{day_count} dias gravados em {output_path.name}")  # noqa: T201
+    warn_if_calendar_ending(HOLIDAY_CONFIG_PATH, today_in_brazil(SystemClock()), logger)
+    return RunStatus.SUCCEEDED
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=DEFAULT_SEED_PATH)
     arguments = parser.parse_args()
-    day_count = write_calendar_seed(arguments.output)
-    print(f"{day_count} dias gravados em {arguments.output.name}")  # noqa: T201
+    return run_cli_step(STEP_NAME, lambda run_id: generate_seed(arguments.output, run_id))
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

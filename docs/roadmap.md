@@ -44,9 +44,7 @@ Documentos de referência: [SPEC](SPEC.md) (o quê e por quê), [SDD](SDD.md) (c
 ## 4. Pendências da auditoria ainda abertas
 
 - **A CI nunca foi vista rodando.** Conferir a aba Actions do GitHub. O job `spark` é o mais provável de precisar de ajuste (jars do Delta, Java 17, `--require-hashes`).
-- Migrações do banco de controle (`PRAGMA user_version`), modo WAL e `busy_timeout`.
-- Checksum dos jars do Delta, hoje baixados em tempo de execução.
-- Aviso quando a cobertura do calendário (até 2027) estiver perto do fim.
+- Validar no Spark (WSL) a sessão com os jars do Delta fixados por SHA-256 (`spark.delta_jars`); o mecanismo e os hashes já estão no repositório.
 - A Bronze copia cada republicação inteira: medir o ritmo real e definir retenção.
 
 ## 5. Restrições do ambiente

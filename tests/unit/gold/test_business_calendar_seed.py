@@ -1,10 +1,13 @@
 import csv
 import importlib.util
+import logging
 from datetime import date
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from finflow.common.logging import get_run_logger
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT_PATH = REPOSITORY_ROOT / "scripts" / "dbt" / "generate_business_calendar_seed.py"
@@ -77,3 +80,31 @@ def test_seed_flags_weekends_and_holidays_br_rec_03(
         str(is_weekend).lower(),
         str(is_holiday).lower(),
     )
+
+
+def test_script_warns_when_the_repository_calendar_is_close_to_its_end(
+    seed_script: ModuleType, caplog: pytest.LogCaptureFixture
+) -> None:
+    logger = get_run_logger("test.seed", "run-1")
+
+    with caplog.at_level(logging.WARNING):
+        warned = seed_script.warn_if_calendar_ending(
+            seed_script.HOLIDAY_CONFIG_PATH, date(2027, 8, 1), logger
+        )
+
+    assert warned is True
+    assert caplog.records[0].context["event"] == "calendar_coverage_ending"
+
+
+def test_script_stays_quiet_while_the_repository_calendar_has_margin(
+    seed_script: ModuleType, caplog: pytest.LogCaptureFixture
+) -> None:
+    logger = get_run_logger("test.seed", "run-1")
+
+    with caplog.at_level(logging.WARNING):
+        warned = seed_script.warn_if_calendar_ending(
+            seed_script.HOLIDAY_CONFIG_PATH, date(2026, 11, 30), logger
+        )
+
+    assert warned is False
+    assert caplog.records == []

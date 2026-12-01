@@ -28,3 +28,11 @@ spark:
     spark.databricks.delta.snapshotPartitions: "1"
     # Row group menor reduz o buffer de cada tarefa de escrita Parquet.
     spark.hadoop.parquet.block.size: "33554432"
+  # Jars do Delta 3.2.1 (Scala 2.12) fixados por SHA-256, baixados do Maven Central para
+  # data/jars na primeira execução. O hash vem do jar baixado e bate com o .sha1 publicado no
+  # Maven. Ao subir a versão do delta-spark, troque as duas URLs e os dois hashes juntos.
+  delta_jars:
+    - url: https://repo1.maven.org/maven2/io/delta/delta-spark_2.12/3.2.1/delta-spark_2.12-3.2.1.jar
+      sha256: 088e187da689a347a6a8556dcb22318e3dfcfb995d807f5e2c19b4d0a7ee9499
+    - url: https://repo1.maven.org/maven2/io/delta/delta-storage/3.2.1/delta-storage-3.2.1.jar
+      sha256: 4dcc179fc4076bda5060a4038f979c53e1f5916cf04971e28f9441db390763c7

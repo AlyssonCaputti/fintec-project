@@ -7,6 +7,7 @@ from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 
 from finflow.common.config import SparkSettings
+from finflow.common.pinned_jars import ensure_verified_jars
 
 DELTA_SESSION_OPTIONS = {
     "spark.sql.extensions": "io.delta.sql.DeltaSparkSessionExtension",
@@ -22,6 +23,13 @@ def build_spark_session(spark_settings: SparkSettings) -> SparkSession:
     builder = SparkSession.builder.appName(spark_settings.app_name).master(spark_settings.master)
     for option_name, option_value in {**DELTA_SESSION_OPTIONS, **spark_settings.options}.items():
         builder = builder.config(option_name, option_value)
+    if spark_settings.delta_jars:
+        # Jar verificado no disco no lugar do spark.jars.packages, que o Ivy não confere.
+        verified_jars = ensure_verified_jars(
+            spark_settings.delta_jars, spark_settings.jar_directory
+        )
+        builder = builder.config("spark.jars", ",".join(str(jar) for jar in verified_jars))
+        return builder.getOrCreate()
     return configure_spark_with_delta_pip(builder).getOrCreate()
 
 

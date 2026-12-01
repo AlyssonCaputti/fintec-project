@@ -6,6 +6,7 @@ import yaml
 
 from finflow.common.errors import ConfigurationError
 from finflow.common.holiday_calendar_config import (
+    DEFAULT_COVERAGE_WARNING_MONTHS,
     EasterRelativeHolidayRule,
     FixedHolidayRule,
     OneOffHoliday,
@@ -123,3 +124,29 @@ def test_repository_calendar_documents_a_source_for_every_rule() -> None:
 
     assert all(rule.get("source") for rule in every_rule)
     assert load_holiday_calendar_config(calendar_path).first_year == 2000
+
+
+def test_warning_months_defaults_to_six_when_omitted(tmp_path: Path) -> None:
+    config = load_holiday_calendar_config(write_calendar(tmp_path, VALID_CALENDAR))
+
+    assert config.warning_months == DEFAULT_COVERAGE_WARNING_MONTHS == 6
+
+
+def test_warning_months_is_read_from_the_coverage_section(tmp_path: Path) -> None:
+    calendar_with_threshold = VALID_CALENDAR.replace(
+        "  last_year: 2021\n", "  last_year: 2021\n  warning_months: 9\n", 1
+    )
+
+    config = load_holiday_calendar_config(write_calendar(tmp_path, calendar_with_threshold))
+
+    assert config.warning_months == 9
+
+
+@pytest.mark.parametrize("invalid_months", ["0", "-3", "abc"])
+def test_invalid_warning_months_is_configuration_error(tmp_path: Path, invalid_months: str) -> None:
+    broken_calendar = VALID_CALENDAR.replace(
+        "  last_year: 2021\n", f"  last_year: 2021\n  warning_months: {invalid_months}\n", 1
+    )
+
+    with pytest.raises(ConfigurationError, match="inválido"):
+        load_holiday_calendar_config(write_calendar(tmp_path, broken_calendar))
