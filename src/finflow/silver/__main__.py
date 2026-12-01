@@ -21,6 +21,7 @@ from finflow.silver.fund_daily.versions import (
     build_csv_versions,
     select_partitions,
 )
+from finflow.silver.registry.history import HISTORY_ENTITY
 from finflow.silver.registry.retention import purge_expired_snapshots
 from finflow.silver.registry.snapshots import build_snapshot_versions, select_snapshot_dates
 from finflow.silver.registry.specs import REGISTRY_SPECS, RegistrySpec
@@ -100,8 +101,23 @@ def transform_affected_partitions(settings: Settings, full_rebuild: bool, run_id
         )
         for spec in REGISTRY_SPECS
     ]
+    statuses.append(_transform_history(registry, settings, run_id, full_rebuild))
     _purge_expired_registry_snapshots(settings, run_id)
     return RunStatus.PARTIAL if RunStatus.PARTIAL in statuses else RunStatus.SUCCEEDED
+
+
+def _transform_history(
+    registry: SilverConsumptionRegistry, settings: Settings, run_id: str, full_rebuild: bool
+) -> RunStatus:
+    """O cad_fi_hist é regravado inteiro quando chega arquivo novo, depois do cadastro."""
+    versions = build_snapshot_versions(registry.ingested_csvs((HISTORY_ENTITY,)))
+    consumed = registry.consumed_members(HISTORY_ENTITY)
+    if not versions or (not full_rebuild and all(v.member_key in consumed for v in versions)):
+        get_run_logger(__name__, run_id).info(
+            "nenhum histórico novo para a silver", fields={"entity": HISTORY_ENTITY}
+        )
+        return RunStatus.SUCCEEDED
+    return transform_history_with_spark(settings, registry, versions, run_id)
 
 
 def _purge_expired_registry_snapshots(settings: Settings, run_id: str) -> None:
@@ -202,6 +218,27 @@ def transform_registry_with_spark(
     finally:
         spark.stop()
     return RunStatus.PARTIAL if summary.has_failures else RunStatus.SUCCEEDED
+
+
+def transform_history_with_spark(
+    settings: Settings,
+    registry: SilverConsumptionRegistry,
+    versions: Sequence[CsvVersion],
+    run_id: str,
+) -> RunStatus:
+    from finflow.silver.registry.history_transformer import RegistryHistoryTransformer
+    from finflow.silver.registry.manager import load_pii_key
+    from finflow.spark import build_spark_session
+
+    pii_key = load_pii_key()
+    spark = build_spark_session(settings.spark)
+    try:
+        RegistryHistoryTransformer(
+            spark, settings.lakehouse_directory, registry, SystemClock(), pii_key
+        ).transform(run_id, versions)
+    finally:
+        spark.stop()
+    return RunStatus.SUCCEEDED
 
 
 def purge_bronze_with_spark(
