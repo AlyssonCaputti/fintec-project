@@ -51,7 +51,7 @@ where = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src", "tests", "orchestration/dags"]
+src = ["src", "tests", "orchestration/dags", "."]
 
 [tool.ruff.lint]
 select = [
@@ -82,12 +82,12 @@ max-complexity = 8
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # As DAGs não são um pacote: o Airflow põe a pasta delas no sys.path, e os testes fazem o mesmo.
-pythonpath = ["orchestration/dags"]
+pythonpath = ["orchestration/dags", "."]
 addopts = "-ra --strict-markers"
 markers = [
     "network: acessa a internet de verdade (fora da suíte padrão)",
     "spark: precisa de PySpark + Java; roda no WSL com make test-spark",
-    "dbt: roda o dbt sobre o export de fixtures; precisa de requirements/dbt.lock (make test-dbt)",
+    "dbt: precisa de requirements/dbt.lock, com dbt e DuckDB (make test-dbt)",
     "airflow: carrega as DAGs com o Airflow de verdade; precisa de requirements/airflow.lock (make dag-test)",
 ]
 
