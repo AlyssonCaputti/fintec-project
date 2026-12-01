@@ -8,6 +8,7 @@ data/
 # Ambiente e segredos
 .env
 .venv/
+.venv-airflow/
 venv/
 
 # Python
@@ -40,3 +41,4 @@ Thumbs.db
 
 # Notebooks
 .ipynb_checkpoints/
+.airflow-test/
