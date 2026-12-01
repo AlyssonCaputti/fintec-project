@@ -14,7 +14,8 @@ def spark() -> Iterator[Any]:
     from finflow.common.config import load_settings
     from finflow.spark import build_spark_session
 
-    # Uma sessão para a suíte inteira: subir a JVM custa ~20 s no WSL.
-    session = build_spark_session(load_settings("development").spark)
+    # Uma sessão para a suíte inteira: subir a JVM custa ~20 s no WSL. O ambiente vem de FINFLOW_ENV
+    # (a CI usa "ci", com mais memória no driver); sem a variável vale o development.
+    session = build_spark_session(load_settings().spark)
     yield session
     session.stop()
