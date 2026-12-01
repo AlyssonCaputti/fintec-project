@@ -1,5 +1,6 @@
 """Carrega as DAGs com o Airflow de verdade; roda só na venv do Airflow (make dag-test)."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -13,9 +14,11 @@ EXPECTED_TASK_ORDER = ["extract", "bronze", "silver", "dbt_build"]
 @pytest.fixture(scope="module")
 def dag_bag():
     pytest.importorskip("airflow", reason="precisa da venv do Airflow (make setup-airflow)")
+    # O Airflow 3 não aceita include_examples no DagBag; o padrão vem da configuração.
+    os.environ["AIRFLOW__CORE__LOAD_EXAMPLES"] = "false"
     from airflow.dag_processing.dagbag import DagBag
 
-    return DagBag(dag_folder=str(DAGS_DIRECTORY), include_examples=False)
+    return DagBag(dag_folder=str(DAGS_DIRECTORY))
 
 
 def test_dags_import_without_errors(dag_bag) -> None:
