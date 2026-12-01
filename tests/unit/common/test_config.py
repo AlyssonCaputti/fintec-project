@@ -96,3 +96,48 @@ def test_incomplete_config_raises_configuration_error(config_directory: Path) ->
 
     with pytest.raises(ConfigurationError, match="inválida"):
         load_settings("broken")
+
+
+PINNED_JAR_CONFIG = (
+    VALID_CONFIG
+    + """  delta_jars:
+    - url: https://repo.example.test/delta-storage-3.2.1.jar
+      sha256: 4dcc179fc4076bda5060a4038f979c53e1f5916cf04971e28f9441db390763c7
+"""
+)
+
+
+def test_spark_without_pinned_jars_has_none(config_directory: Path) -> None:
+    (config_directory / "test.yaml").write_text(VALID_CONFIG, encoding="utf-8")
+
+    settings = load_settings("test")
+
+    assert settings.spark.delta_jars == ()
+    assert settings.spark.jar_directory == Path("data/jars")
+
+
+def test_pinned_jars_are_read_from_the_spark_section(config_directory: Path) -> None:
+    (config_directory / "test.yaml").write_text(PINNED_JAR_CONFIG, encoding="utf-8")
+
+    settings = load_settings("test")
+
+    (pinned_jar,) = settings.spark.delta_jars
+    assert pinned_jar.file_name == "delta-storage-3.2.1.jar"
+    assert pinned_jar.sha256.startswith("4dcc179f")
+
+
+def test_pinned_jar_without_hash_is_a_configuration_error(config_directory: Path) -> None:
+    broken_config = VALID_CONFIG + "  delta_jars:\n    - url: https://repo.example.test/a.jar\n"
+    (config_directory / "test.yaml").write_text(broken_config, encoding="utf-8")
+
+    with pytest.raises(ConfigurationError, match="inválida"):
+        load_settings("test")
+
+
+def test_development_config_pins_the_delta_jars() -> None:
+    settings = load_settings("development")
+
+    assert {jar.file_name for jar in settings.spark.delta_jars} == {
+        "delta-spark_2.12-3.2.1.jar",
+        "delta-storage-3.2.1.jar",
+    }
