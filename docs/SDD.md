@@ -72,6 +72,8 @@
 | `dbt/` | Gold (staging, intermediate, marts) | modelos e testes dbt; `make dbt` ([ADR-0007](decisions/ADR-0007-gold-em-dbt-sobre-parquet.md)) | 5 |
 | `orchestration/dags/` | DAGs do Airflow | só chamadas de CLI; `make airflow` ([runbook](runbooks/airflow.md)) | 6 |
 | `finflow.storage` | Resolução de caminhos local × `abfss://` | `resolve_lakehouse_path` | 7 |
+| `benchmarks/` | Benchmark Spark × DuckDB (fora de `src`; pode importar `finflow`) | `python -m benchmarks.run_benchmark`; método em [benchmark_methodology.md](benchmark_methodology.md) | 8 |
+| `scripts/demo/` | `make demo`: fixtures → export → dbt → resumo da Gold, sem rede nem Spark | `run_demo.py` | 8 |
 
 A interface pública é importada pelo módulo que a define (`from finflow.ops.source_file_registry import SourceFileRegistry`, `from finflow.bronze.ingestor import BronzeIngestor`); os `__init__.py` só documentam o pacote. Exceção: `finflow.spark` reexporta `build_spark_session`, seu único símbolo.
 

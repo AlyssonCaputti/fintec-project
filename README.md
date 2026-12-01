@@ -29,6 +29,26 @@ A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de c
 - **Gold em dbt + DuckDB, adiantada e validada só contra fixtures** (a Silver real ainda não exporta): marts com grão declarado e testado, métricas de mercado em decimal, paridade com um cálculo independente em Python e `dbt docs` com linhagem ([runbook](docs/runbooks/dbt.md), [ADR-0007](docs/decisions/ADR-0007-gold-em-dbt-sobre-parquet.md)). O contrato de entrada está no [SDD §5.4.1](docs/SDD.md) e depende de confirmação na Fase 3.
 - **Qualidade e cadeia de suprimentos**: lint, testes com piso de 90% de cobertura, bandit, pip-audit nos três lockfiles (com hash), gitleaks e actions fixadas por SHA.
 
+## Demonstração
+
+Fluxo mínimo **sem rede e sem Spark**, sobre as fixtures do repositório: gera o export da Silver (com falhas injetadas de propósito), roda o `dbt build` e lista as tabelas da Gold com a contagem de linhas. Não baixa nada da CVM. Os números que ela mostra vêm de dados sintéticos e da amostra pequena do informe: servem para ver o fluxo funcionando, não são resultado de benchmark.
+
+```bash
+make setup-dbt      # uma vez: dbt + DuckDB com lock travado
+make demo           # ~1,5 min; saída em data/demo (warehouse em data/demo/warehouse/finflow.duckdb)
+```
+
+Com Docker (a imagem usa o mesmo lock do dbt e roda `make demo`):
+
+```bash
+docker build -t finflow-demo .
+docker run --rm finflow-demo
+```
+
+O `Dockerfile` ainda não teve o build executado neste ambiente (a máquina de desenvolvimento tem 3,8 GB de RAM); a validação fica para a CI e para uma máquina com mais memória.
+
+Para o benchmark Spark × DuckDB, o código existe mas **ainda não há resultados**: veja a [metodologia](docs/benchmark_methodology.md).
+
 ## Requisitos
 
 - Python 3.12
@@ -74,6 +94,7 @@ Os dados ficam em `data/` (fora do controle de versão).
 - [Design do software (SDD)](docs/SDD.md)
 - [Regras de negócio](docs/business_rules.md)
 - [Dicionário de dados](docs/data_dictionary.md)
+- [Metodologia do benchmark](docs/benchmark_methodology.md)
 - [Decisões de arquitetura](docs/decisions/)
 - Runbooks: [Bronze](docs/runbooks/bronze.md), [Gold (dbt)](docs/runbooks/dbt.md), [Airflow](docs/runbooks/airflow.md)
 - [Relatórios de fase e auditoria](docs/reports/)
