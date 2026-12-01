@@ -52,6 +52,7 @@ def run_duckdb(
         output_rows=output_rows,
         input_rows=input_rows,
         total_deposits=str(total_deposits),
+        configuration={"threads": str(threads), "memory_limit": memory_limit},
     )
 
 
