@@ -1,6 +1,7 @@
 """Validação do CDI item a item: só o item inválido vai para a quarentena (BR-NUM-02, BR-VAL-05)."""
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -32,14 +33,22 @@ class CdiRejection:
 class CdiValidation:
     accepted: list[CdiDailyRate]
     rejected: list[CdiRejection]
+    # Posição na resposta de cada item aceito, na mesma ordem de `accepted`.
+    accepted_positions: list[int]
 
 
 def validate_cdi_entries(raw_json: str | bytes) -> CdiValidation:
     """Aceita os itens que cabem no contrato; resposta que não é uma lista continua sendo erro."""
+    return validate_cdi_items(load_cdi_entries(raw_json))
+
+
+def validate_cdi_items(entries: Sequence[object]) -> CdiValidation:
+    """Mesma validação sobre itens já lidos; a data repetida vale a primeira ocorrência."""
     accepted: list[CdiDailyRate] = []
+    accepted_positions: list[int] = []
     rejected: list[CdiRejection] = []
     accepted_dates: set[date] = set()
-    for position, entry in enumerate(load_cdi_entries(raw_json)):
+    for position, entry in enumerate(entries):
         try:
             rate = parse_cdi_entry(entry, position)
         except MalformedCdiSeriesError as error:
@@ -51,7 +60,8 @@ def validate_cdi_entries(raw_json: str | bytes) -> CdiValidation:
             continue
         accepted_dates.add(rate.rate_date)
         accepted.append(rate)
-    return CdiValidation(accepted=accepted, rejected=rejected)
+        accepted_positions.append(position)
+    return CdiValidation(accepted, rejected, accepted_positions)
 
 
 def _rejection(position: int, entry: object, code: str, detail: str) -> CdiRejection:
