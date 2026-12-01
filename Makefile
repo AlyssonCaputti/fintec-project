@@ -122,7 +122,8 @@ lock-airflow:
 	bash scripts/airflow/lock_airflow.sh
 
 dag-test:
-	.venv-airflow/bin/python -m pytest tests/orchestration/airflow_integration -m airflow $(ARGS)
+	AIRFLOW_HOME=$(CURDIR)/.airflow-test .venv-airflow/bin/airflow db migrate
+	AIRFLOW_HOME=$(CURDIR)/.airflow-test AIRFLOW__CORE__LOAD_EXAMPLES=false .venv-airflow/bin/python -m pytest tests/orchestration/airflow_integration -m airflow $(ARGS)
 
 # Sobe o Airflow standalone lendo as DAGs de orchestration/dags (interface em localhost:8080).
 airflow:

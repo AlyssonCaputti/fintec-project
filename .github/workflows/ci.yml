@@ -126,6 +126,9 @@ jobs:
     # Carrega as DAGs com o Airflow de verdade, em venv só com o lock do Airflow.
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      AIRFLOW_HOME: ${{ runner.temp }}/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -137,6 +140,10 @@ jobs:
 
       - name: Instalar dependências travadas
         run: python -m pip install --require-hashes -r requirements/airflow.lock
+
+      - name: Criar o banco de metadados do Airflow
+        # O Airflow lê o banco ao carregar as DAGs; sem a migração falta a tabela dag.
+        run: airflow db migrate
 
       - name: Testes das DAGs
         run: python -m pytest tests/orchestration/airflow_integration -m airflow
