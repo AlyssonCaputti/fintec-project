@@ -70,7 +70,7 @@
 | `finflow.reconciliation` | Identidade de PL, cadastro × informe, lacunas | `NavReconciler`, CLI | 4 |
 | `finflow.export` | Silver → Parquet para o dbt | `export_silver`, CLI | 5 |
 | `dbt/` | Gold (staging, intermediate, marts) | modelos e testes dbt; `make dbt` ([ADR-0007](decisions/ADR-0007-gold-em-dbt-sobre-parquet.md)) | 5 |
-| `dags/` | DAGs do Airflow | só chamadas de CLI | 6 |
+| `orchestration/dags/` | DAGs do Airflow | só chamadas de CLI; `make airflow` ([runbook](runbooks/airflow.md)) | 6 |
 | `finflow.storage` | Resolução de caminhos local × `abfss://` | `resolve_lakehouse_path` | 7 |
 
 A interface pública é importada pelo módulo que a define (`from finflow.ops.source_file_registry import SourceFileRegistry`, `from finflow.bronze.ingestor import BronzeIngestor`); os `__init__.py` só documentam o pacote. Exceção: `finflow.spark` reexporta `build_spark_session`, seu único símbolo.
@@ -102,7 +102,7 @@ common  ←  contracts, ops  ←  extract, spark  ←  bronze  ←  silver  ← 
 Regras adicionais:
 - Comunicação entre etapas do lakehouse é **por tabela Delta e banco de controle**, nunca por import (silver não importa bronze).
 - `contracts` não faz I/O: recebe texto/bytes, devolve tipos ou levanta erro de domínio.
-- `dags/` não importa `finflow`; só executa CLIs.
+- `orchestration/dags/` não importa `finflow`; só executa CLIs (`tests/orchestration/test_dags_boundary.py`).
 
 ## 5. Design de dados
 

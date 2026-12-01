@@ -57,6 +57,10 @@ make test-spark    # testes que precisam de Spark
 make setup-dbt     # dbt + DuckDB (lock próprio, sem Spark)
 make dbt           # Gold: seed, modelos e testes sobre data/export ([runbook](docs/runbooks/dbt.md))
 make test-dbt      # paridade das métricas da Gold sobre o export de fixtures
+
+make setup-airflow # Airflow em venv própria (lock com hash; só Linux/WSL)
+make dag-test      # carrega as DAGs com o Airflow real
+make airflow       # Airflow standalone com cvm_daily, cvm_weekly e cvm_backfill ([runbook](docs/runbooks/airflow.md))
 ```
 
 Códigos de saída de todas as CLIs: `0` sucesso · `1` parcial (alguma unidade falhou e ficou registrada) · `2` argumentos inválidos · `3` erro inesperado · `4` outra execução da mesma etapa em andamento ([SDD §6.1](docs/SDD.md)).
@@ -71,7 +75,7 @@ Os dados ficam em `data/` (fora do controle de versão).
 - [Regras de negócio](docs/business_rules.md)
 - [Dicionário de dados](docs/data_dictionary.md)
 - [Decisões de arquitetura](docs/decisions/)
-- Runbooks: [Bronze](docs/runbooks/bronze.md), [Gold (dbt)](docs/runbooks/dbt.md)
+- Runbooks: [Bronze](docs/runbooks/bronze.md), [Gold (dbt)](docs/runbooks/dbt.md), [Airflow](docs/runbooks/airflow.md)
 - [Relatórios de fase e auditoria](docs/reports/)
 
 ## Licença
