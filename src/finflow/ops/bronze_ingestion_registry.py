@@ -1,14 +1,14 @@
 """Registro append-only da ingestão na Bronze: uma linha por tentativa de ingerir um CSV."""
 
 import sqlite3
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
-from finflow.ops.source_file_registry import SCHEMA_STATEMENTS as SOURCE_FILE_SCHEMA_STATEMENTS
+from finflow.ops.control_database import connect_control_database
 
 
 class BronzeIngestionStatus(StrEnum):
@@ -51,51 +51,6 @@ class StoredIngestion:
     rows_written: int | None
     error_message: str | None
 
-
-SCHEMA_STATEMENTS = (
-    """
-    CREATE TABLE IF NOT EXISTS bronze_ingestions (
-        ingestion_id        INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_id              TEXT NOT NULL,
-        source              TEXT NOT NULL,
-        competence          TEXT NOT NULL,
-        source_file_sha256  TEXT NOT NULL,
-        csv_member          TEXT,
-        layout              TEXT,
-        status              TEXT NOT NULL
-                            CHECK (status IN ('INGESTED', 'QUARANTINED_UNKNOWN_LAYOUT', 'FAILED')),
-        rows_read           INTEGER,
-        rows_written        INTEGER,
-        error_message       TEXT,
-        started_at          TEXT NOT NULL,
-        finished_at         TEXT NOT NULL,
-        CHECK (csv_member IS NOT NULL OR status = 'FAILED'),
-        CHECK (status <> 'INGESTED' OR (layout IS NOT NULL AND rows_written IS NOT NULL)),
-        CHECK (status = 'INGESTED' OR error_message IS NOT NULL)
-    )
-    """,
-    # Um CSV de uma versão só pode ficar INGESTED uma vez (SDD §7.3).
-    """
-    CREATE UNIQUE INDEX IF NOT EXISTS uq_bronze_ingestions_ingested_member
-        ON bronze_ingestions (source_file_sha256, csv_member)
-        WHERE status = 'INGESTED'
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_bronze_ingestions_version
-        ON bronze_ingestions (source_file_sha256, status)
-    """,
-    # Append-only de verdade: o próprio banco recusa UPDATE e DELETE.
-    """
-    CREATE TRIGGER IF NOT EXISTS bronze_ingestions_no_update
-    BEFORE UPDATE ON bronze_ingestions
-    BEGIN SELECT RAISE(ABORT, 'bronze_ingestions é append-only'); END
-    """,
-    """
-    CREATE TRIGGER IF NOT EXISTS bronze_ingestions_no_delete
-    BEFORE DELETE ON bronze_ingestions
-    BEGIN SELECT RAISE(ABORT, 'bronze_ingestions é append-only'); END
-    """,
-)
 
 # Pendente = versão baixada sem nenhum CSV encerrado (nunca tentada, ou falhou inteira),
 # ou com algum CSV que falhou e ainda não foi ingerido depois.
@@ -160,10 +115,9 @@ class BronzeIngestionRegistry:
 
     def __init__(self, database_path: Path) -> None:
         self._database_path = database_path
-        database_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
-            for statement in (*SOURCE_FILE_SCHEMA_STATEMENTS, *SCHEMA_STATEMENTS):
-                connection.execute(statement)
+        # Abrir já cria e migra o banco; a falha de esquema aparece na construção.
+        with self._connect():
+            pass
 
     def pending_versions(self, sources: Sequence[str]) -> list[PendingFileVersion]:
         query = SELECT_PENDING_VERSIONS.format(source_placeholders=", ".join("?" * len(sources)))
@@ -211,14 +165,8 @@ class BronzeIngestionRegistry:
             (total,) = connection.execute(COUNT_BY_STATUS, (status.value,)).fetchone()
         return total
 
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self._database_path)
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
+    def _connect(self) -> AbstractContextManager[sqlite3.Connection]:
+        return connect_control_database(self._database_path)
 
 
 def _as_row(ingestion: BronzeIngestion) -> tuple[object, ...]:

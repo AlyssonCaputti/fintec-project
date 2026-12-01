@@ -1,16 +1,13 @@
 """Registro append-only de quais CSVs da Bronze a Silver já consumiu, por entidade."""
 
 import sqlite3
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from finflow.ops.bronze_ingestion_registry import (
-    SCHEMA_STATEMENTS as BRONZE_INGESTION_SCHEMA_STATEMENTS,
-)
-from finflow.ops.source_file_registry import SCHEMA_STATEMENTS as SOURCE_FILE_SCHEMA_STATEMENTS
+from finflow.ops.control_database import connect_control_database
 
 
 @dataclass(frozen=True)
@@ -40,34 +37,6 @@ class SilverConsumption:
     bronze_partition: str
     consumed_at: datetime
 
-
-SCHEMA_STATEMENTS = (
-    """
-    CREATE TABLE IF NOT EXISTS silver_consumptions (
-        consumption_id      INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_id              TEXT NOT NULL,
-        entity              TEXT NOT NULL,
-        source_file_sha256  TEXT NOT NULL,
-        csv_member          TEXT NOT NULL,
-        bronze_partition    TEXT NOT NULL,
-        consumed_at         TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_silver_consumptions_member
-        ON silver_consumptions (entity, source_file_sha256, csv_member)
-    """,
-    """
-    CREATE TRIGGER IF NOT EXISTS silver_consumptions_no_update
-    BEFORE UPDATE ON silver_consumptions
-    BEGIN SELECT RAISE(ABORT, 'silver_consumptions é append-only'); END
-    """,
-    """
-    CREATE TRIGGER IF NOT EXISTS silver_consumptions_no_delete
-    BEFORE DELETE ON silver_consumptions
-    BEGIN SELECT RAISE(ABORT, 'silver_consumptions é append-only'); END
-    """,
-)
 
 # Chegada e Last-Modified vêm do primeiro DOWNLOADED do sha256, o mesmo que a Bronze gravou em
 # _source_last_modified; verificações SKIPPED_UNCHANGED depois não mudam o conteúdo.
@@ -109,14 +78,9 @@ class SilverConsumptionRegistry:
 
     def __init__(self, database_path: Path) -> None:
         self._database_path = database_path
-        database_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
-            for statement in (
-                *SOURCE_FILE_SCHEMA_STATEMENTS,
-                *BRONZE_INGESTION_SCHEMA_STATEMENTS,
-                *SCHEMA_STATEMENTS,
-            ):
-                connection.execute(statement)
+        # Abrir já cria e migra o banco; a falha de esquema aparece na construção.
+        with self._connect():
+            pass
 
     def ingested_csvs(self, sources: Sequence[str]) -> list[IngestedCsv]:
         """Só CSVs INGESTED entram na Silver (SDD §7.3)."""
@@ -138,14 +102,8 @@ class SilverConsumptionRegistry:
                 INSERT_CONSUMPTION, [_as_row(consumption) for consumption in consumptions]
             )
 
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self._database_path)
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
+    def _connect(self) -> AbstractContextManager[sqlite3.Connection]:
+        return connect_control_database(self._database_path)
 
 
 def _as_row(consumption: SilverConsumption) -> tuple[object, ...]:
