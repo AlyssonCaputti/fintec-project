@@ -11,6 +11,7 @@ LOCK_FILE := requirements/dev.lock
 SPARK_LOCK_FILE := requirements/spark.lock
 DBT_LOCK_FILE := requirements/dbt.lock
 AIRFLOW_LOCK_FILE := requirements/airflow.lock
+BENCHMARK_LOCK_FILE := requirements/benchmark.lock
 DBT := $(VENV_BIN)/dbt
 DBT_PROJECT_FLAGS := --project-dir dbt --profiles-dir dbt
 # Diretório do export Parquet da Silver; make dbt EXPORT_DIR=outro/caminho muda a origem.
@@ -29,6 +30,7 @@ SPARK_RUN := $(SPARK_SHELL) scripts/spark/run.sh
 .PHONY: setup-spark lock-spark test-spark bronze silver export
 .PHONY: setup-dbt lock-dbt test-dbt dbt dbt-docs dbt-calendar
 .PHONY: setup-airflow lock-airflow dag-test airflow demo
+.PHONY: setup-benchmark setup-benchmark-spark lock-benchmark benchmark benchmark-spark
 
 setup:
 	$(BOOTSTRAP_PYTHON) -m venv .venv
@@ -58,6 +60,7 @@ security:
 	$(PYTHON) -m pip_audit --require-hashes --disable-pip -r $(SPARK_LOCK_FILE)
 	$(PYTHON) -m pip_audit --require-hashes --disable-pip -r $(DBT_LOCK_FILE)
 	$(PYTHON) -m pip_audit --require-hashes --disable-pip -r $(AIRFLOW_LOCK_FILE)
+	$(PYTHON) -m pip_audit --require-hashes --disable-pip -r $(BENCHMARK_LOCK_FILE)
 
 extract:
 	$(PYTHON) -m finflow.extract $(ARGS)
@@ -129,6 +132,23 @@ airflow:
 # Precisa do ambiente do dbt (make setup-dbt); o resultado fica em data/demo.
 demo:
 	PYTHONPATH=. $(PYTHON) scripts/demo/run_demo.py $(ARGS)
+
+# Benchmark Spark x DuckDB (Fase 8). psutil entra por cima de cada venv, com lock próprio.
+# Exemplo: make benchmark ARGS="--input-dir data/benchmark_csv --competences 1 12 --label local"
+setup-benchmark:
+	$(PYTHON) -m pip install --require-hashes -r $(BENCHMARK_LOCK_FILE)
+
+setup-benchmark-spark:
+	$(SPARK_RUN) -m pip install --require-hashes -r $(BENCHMARK_LOCK_FILE)
+
+lock-benchmark:
+	uv pip compile requirements/benchmark.in --universal --python-version 3.12 		--generate-hashes --no-header --no-annotate --output-file $(BENCHMARK_LOCK_FILE)
+
+benchmark:
+	$(PYTHON) -m benchmarks.run_benchmark --engine duckdb $(ARGS)
+
+benchmark-spark:
+	$(SPARK_RUN) -m benchmarks.run_benchmark --engine spark $(ARGS)
 
 clean:
 	$(PYTHON) -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('.pytest_cache', '.ruff_cache', 'build')]"

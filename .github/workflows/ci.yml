@@ -48,6 +48,7 @@ jobs:
           python -m pip_audit --require-hashes --disable-pip -r requirements/spark.lock
           python -m pip_audit --require-hashes --disable-pip -r requirements/dbt.lock
           python -m pip_audit --require-hashes --disable-pip -r requirements/airflow.lock
+          python -m pip_audit --require-hashes --disable-pip -r requirements/benchmark.lock
 
   spark:
     # Mesmos testes que rodo no WSL com make test-spark, sem depender dos scripts de lá.
@@ -108,11 +109,14 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements/dbt.lock
+          cache-dependency-path: |
+            requirements/dbt.lock
+            requirements/benchmark.lock
 
       - name: Instalar dependências travadas
         run: |
           python -m pip install --require-hashes -r requirements/dbt.lock
+          python -m pip install --require-hashes -r requirements/benchmark.lock
           python -m pip install -e . --no-deps
 
       - name: Testes dbt
