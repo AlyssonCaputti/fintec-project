@@ -11,6 +11,8 @@
 coverage:
   first_year: 2000
   last_year: 2027
+  # Aviso em log quando faltarem menos meses que isto para o fim da cobertura.
+  warning_months: 6
 
 fixed_holidays:
   - name: Confraternização Universal

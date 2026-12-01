@@ -13,6 +13,8 @@ from finflow.common.errors import ConfigurationError
 HOLIDAY_CALENDAR_RELATIVE_PATH = Path("calendars") / "national_holidays.yaml"
 # Valido dia e mês num ano bissexto para aceitar 29/02 e recusar 31/04.
 LEAP_YEAR_FOR_VALIDATION = 2000
+# Meses de antecedência do aviso de que a cobertura do calendário está acabando.
+DEFAULT_COVERAGE_WARNING_MONTHS = 6
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,7 @@ class HolidayCalendarConfig:
     fixed_holidays: tuple[FixedHolidayRule, ...]
     easter_relative_holidays: tuple[EasterRelativeHolidayRule, ...]
     one_off_holidays: tuple[OneOffHoliday, ...]
+    warning_months: int = DEFAULT_COVERAGE_WARNING_MONTHS
 
 
 def load_holiday_calendar_config(config_path: Path | None = None) -> HolidayCalendarConfig:
@@ -83,6 +86,7 @@ def _build_holiday_calendar_config(raw_config: dict[str, Any]) -> HolidayCalenda
             OneOffHoliday(name=raw_holiday["name"], holiday_date=_as_date(raw_holiday["date"]))
             for raw_holiday in raw_config["one_off_holidays"] or ()
         ),
+        warning_months=int(coverage.get("warning_months", DEFAULT_COVERAGE_WARNING_MONTHS)),
     )
     _ensure_consistent(config)
     return config
@@ -92,6 +96,8 @@ def _ensure_consistent(config: HolidayCalendarConfig) -> None:
     # Erro de configuração tem de aparecer no carregamento, não ao consultar uma data.
     if config.first_year > config.last_year:
         raise ValueError(f"cobertura invertida: {config.first_year} > {config.last_year}")
+    if config.warning_months < 1:
+        raise ValueError(f"warning_months deve ser positivo: {config.warning_months}")
     for rule in config.fixed_holidays:
         if rule.first_year and rule.last_year and rule.first_year > rule.last_year:
             raise ValueError(f"vigência invertida no feriado {rule.name!r}")

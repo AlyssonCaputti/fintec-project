@@ -6,11 +6,16 @@ from collections.abc import Iterable, Iterator
 from datetime import date, timedelta
 
 from finflow.common.errors import CalendarCoverageError
-from finflow.common.holiday_calendar_config import HolidayCalendarConfig
+from finflow.common.holiday_calendar_config import (
+    DEFAULT_COVERAGE_WARNING_MONTHS,
+    HolidayCalendarConfig,
+)
+from finflow.common.logging import RunLogger
 
 SATURDAY = 5
 COME_COTAS_MONTHS = (5, 11)
 ONE_DAY = timedelta(days=1)
+MONTHS_PER_YEAR = 12
 
 
 def easter_sunday(year: int) -> date:
@@ -52,9 +57,16 @@ def expand_holiday_dates(config: HolidayCalendarConfig) -> frozenset[date]:
 class BusinessCalendar:
     """Dias úteis entre o primeiro e o último ano cobertos; fora disso, erro em vez de palpite."""
 
-    def __init__(self, holiday_dates: Iterable[date], first_year: int, last_year: int) -> None:
+    def __init__(
+        self,
+        holiday_dates: Iterable[date],
+        first_year: int,
+        last_year: int,
+        warning_months: int = DEFAULT_COVERAGE_WARNING_MONTHS,
+    ) -> None:
         self.first_year = first_year
         self.last_year = last_year
+        self.warning_months = warning_months
         self.holiday_dates = frozenset(holiday_dates)
         for holiday_date in self.holiday_dates:
             self._ensure_covered(holiday_date)
@@ -64,7 +76,17 @@ class BusinessCalendar:
 
     @classmethod
     def from_config(cls, config: HolidayCalendarConfig) -> "BusinessCalendar":
-        return cls(expand_holiday_dates(config), config.first_year, config.last_year)
+        return cls(
+            expand_holiday_dates(config),
+            config.first_year,
+            config.last_year,
+            config.warning_months,
+        )
+
+    def coverage_months_left(self, today: date) -> int:
+        """Meses inteiros entre o mês de `today` e o fim da cobertura; negativo se já acabou."""
+        months_at_coverage_end = self.last_year * MONTHS_PER_YEAR + MONTHS_PER_YEAR
+        return months_at_coverage_end - (today.year * MONTHS_PER_YEAR + today.month)
 
     def is_business_day(self, day: date) -> bool:
         self._ensure_covered(day)
@@ -113,6 +135,29 @@ class BusinessCalendar:
     def _ensure_covered(self, day: date) -> None:
         if not self.first_year <= day.year <= self.last_year:
             raise CalendarCoverageError(day, self.first_year, self.last_year)
+
+
+def warn_if_coverage_ending(
+    business_calendar: BusinessCalendar, today: date, logger: RunLogger
+) -> bool:
+    """Registra um aviso quando faltam menos meses que o configurado para o fim da cobertura.
+
+    Depois do fim, qualquer consulta falha com CalendarCoverageError (BR-REC-03); o aviso dá
+    tempo de conferir a lista da ANBIMA e estender o YAML antes disso.
+    """
+    months_left = business_calendar.coverage_months_left(today)
+    if months_left >= business_calendar.warning_months:
+        return False
+    logger.warning(
+        f"cobertura do calendário de dias úteis acaba em {business_calendar.last_year}",
+        fields={
+            "event": "calendar_coverage_ending",
+            "last_covered_year": business_calendar.last_year,
+            "months_left": months_left,
+            "warning_months": business_calendar.warning_months,
+        },
+    )
+    return True
 
 
 def _every_day(first_year: int, last_year: int) -> Iterator[date]:
