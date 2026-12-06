@@ -63,10 +63,3 @@ make freshness       # frescor de cada fonte
 make test-dbt        # dbt
 make demo            # fixtures → export → dbt, sem rede nem Spark
 ```
-
-## 7. Combinados de trabalho
-
-- Commits pequenos, em Conventional Commits, em português, com a data real em que o trabalho foi feito. Entre 3 e 9 por dia de trabalho.
-- Sem reescrever histórico publicado; integração por fast-forward e `git push` normal.
-- Toda mudança segue o SDD; divergência exige atualizar o SDD ou abrir uma ADR no mesmo commit.
-- Nenhum número sem evidência executada; estimativas sempre rotuladas.
