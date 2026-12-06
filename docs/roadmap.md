@@ -16,7 +16,7 @@ Documentos de referência: [SPEC](SPEC.md) (o quê e por quê), [SDD](SDD.md) (c
 | 3b Cadastro (SCD2, LGPD) e CDI na Silver | Código e testes na `main` | Bronze e Silver do cadastro e do CDI, HMAC do gestor, SCD2, `cad_fi_hist`, expurgo de 90 dias e export Parquet (SDD §5.4); falta a rodada com dados reais |
 | 4 Idempotência de ponta a ponta, caos e reconciliação | Reconciliação do PL na `main`; o resto a fazer | reconciliação em Spark conferida com referência em Python; caos, lotes fora de ordem e retenção da Bronze a fazer |
 | 6 Airflow | Código e testes na `main` | 3 DAGs (`cvm_daily`, `cvm_weekly`, `cvm_backfill`) com `silver >> export >> dbt_build`; execução real pendente ([runbook](runbooks/airflow.md)) |
-| 7 Azure e observabilidade | A fazer | |
+| 7 Azure e observabilidade | Métricas locais na `main`; Azure a fazer | `ops.pipeline_metrics` com duração e contagens por etapa, falha do Airflow gravada pelo callback, `make metrics`; faltam as contagens da Silver, frescor e alertas |
 | 8 Benchmark, Docker e demo | Código na `main` | `make demo` sobre fixtures; Dockerfile sem build executado; benchmark sem resultados ([metodologia](benchmark_methodology.md)) |
 
 ## 2. Observações para quem retomar
@@ -60,6 +60,7 @@ make bronze          # Bronze (Spark)
 make silver          # Silver
 make export          # Silver → Parquet para a Gold
 make freshness       # frescor de cada fonte
+make metrics         # métricas das últimas execuções
 make test-dbt        # dbt
 make demo            # fixtures → export → dbt, sem rede nem Spark
 ```

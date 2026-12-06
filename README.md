@@ -30,7 +30,7 @@ A [auditoria de 2026-11-29](docs/reports/audit-2026-11-29.md) avaliou o projeto 
 - **Bronze em Delta Lake**: cada CSV de cada versão de arquivo vira um commit idempotente, com todas as colunas como texto, linha original, número da linha e metadados de origem; layout detectado por CSV e cabeçalho desconhecido em quarentena ([runbook](docs/runbooks/bronze.md)).
 - **Silver do informe diário**: V0/V1/V2 unificados, `DECIMAL` sem float, CNPJ alfanumérico validado, regras BR-VAL com quarentena por linha, correções retroativas registradas campo a campo e MERGE por competência que dá o mesmo checksum no rebuild ([qualidade de dados](docs/data_quality.md), [runbook](docs/runbooks/silver.md)).
 - **Uma execução por etapa**: trava do sistema operacional por etapa; uma segunda extração, Bronze ou Silver simultânea sai com o código 4 sem tocar em nada ([ADR-0005](docs/decisions/ADR-0005-trava-de-execucao-unica.md)).
-- **Plano de controle consultável** (SQLite, append-only garantido por trigger): cada verificação de arquivo (`source_files`), cada CSV ingerido (`bronze_ingestions`), cada execução com início, fim e status (`pipeline_runs`) e o frescor de cada fonte (`make freshness`).
+- **Plano de controle consultável** (SQLite, append-only garantido por trigger): cada verificação de arquivo (`source_files`), cada CSV ingerido (`bronze_ingestions`), cada execução com início, fim e status (`pipeline_runs`), as métricas de cada etapa com duração e contagens (`make metrics`) e o frescor de cada fonte (`make freshness`). Quando uma tarefa do Airflow falha de vez, o callback grava a falha nas mesmas métricas.
 - **Calendário de dias úteis** nacional (feriados conferidos contra a ANBIMA de 2001 a 2027 e contra as datas reais de publicação do CDI), base da reconciliação e da contagem de lacunas.
 - **Profiling dos dados reais**, que guiou os contratos: [informe diário](docs/profiling/fund_daily_report.md), [cadastro](docs/profiling/registry_report.md), [CDI](docs/profiling/cdi_report.md).
 - **Silver do cadastro e do CDI**: cadastro com histórico em SCD2 e gestor como relação 1:N. O CPF do gestor pessoa física vira HMAC e o nome não entra na Silver. O CDI é validado item a item e só o item inválido vai para a quarentena. O histórico `cad_fi_hist` entra por período ([runbook](docs/runbooks/silver.md), [ADR-0006](docs/decisions/ADR-0006-retencao-lgpd-do-cadastro.md)).
@@ -46,7 +46,7 @@ A [auditoria de 2026-11-29](docs/reports/audit-2026-11-29.md) avaliou o projeto 
 - **Fase 5 real.** O dbt ainda não rodou sobre o export da Silver real, e nenhuma métrica foi conferida à mão contra a cota publicada.
 - **Airflow de verdade.** Os testes sem Airflow usam dublês. O teste que carrega as DAGs no DagBag roda na CI e passa. A execução real (`airflow dags test`, falha forçada) ainda não aconteceu.
 - **Testes de caos da Fase 4**: queda no meio do MERGE, lotes fora de ordem e retenção da Bronze.
-- **Azure** (Fase 7): Delta no ADLS Gen2, job no Databricks e `pipeline_metrics`.
+- **Azure** (Fase 7): Delta no ADLS Gen2 e job no Databricks. Nas métricas ainda faltam as contagens da Silver, o frescor e os alertas.
 - **Resultados do benchmark** Spark × DuckDB e o build do Dockerfile.
 
 ## Demonstração
@@ -88,6 +88,7 @@ make extract ARGS="--mode weekly"                                 # M-2 a M-11
 make extract ARGS="--mode backfill --start 2023-11 --end 2023-12" # intervalo histórico
 make profile ARGS="--report fund_daily"                           # ou registry, cdi
 make freshness                                                    # frescor de cada fonte
+make metrics                                                      # métricas das últimas execuções
 
 make setup-spark   # WSL: uv, Python 3.12, Temurin 17, venv do Spark e teste de fumaça do Delta
 make bronze        # versões baixadas → Bronze Delta
