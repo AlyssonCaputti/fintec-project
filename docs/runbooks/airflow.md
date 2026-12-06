@@ -10,7 +10,7 @@ O Airflow só encadeia as CLIs do FinFlow (SDD §1, princípio 8): nenhuma regra
 | `cvm_weekly` | domingo, 04:00 | `--mode weekly` (M-2 a M-11) | — |
 | `cvm_backfill` | sem agenda (disparo manual) | `--mode backfill` | `start` e `end` no formato `AAAA-MM` |
 
-Todas seguem a mesma cadeia: `extract → bronze → silver → dbt_build`. Ficam em `orchestration/dags/`; `dag_factory.py` monta a cadeia, `pipeline_steps.py` monta as linhas de comando e `airflow_tasks.py` executa a CLI.
+Todas seguem a mesma cadeia: `extract → bronze → silver → export → dbt_build`. Ficam em `orchestration/dags/`; `dag_factory.py` monta a cadeia, `pipeline_steps.py` monta as linhas de comando e `airflow_tasks.py` executa a CLI.
 
 Configuração comum: `max_active_runs=1`, `catchup=False` (cada execução já processa o que estiver pendente), 2 retries com backoff exponencial a partir de 10 minutos, `execution_timeout` por tarefa e `dagrun_timeout` de 18 horas.
 
@@ -45,13 +45,13 @@ Variáveis lidas pelas tarefas (`pipeline_steps.py`):
 |---|---|---|
 | `FINFLOW_HOME` | raiz do repositório | onde estão `scripts/`, `dbt/` e `configs/` |
 | `FINFLOW_PYTHON` | `$FINFLOW_HOME/.venv/bin/python` | Python da venv do FinFlow, usado na extração |
-| `FINFLOW_EXPORT_DIR` | `$FINFLOW_HOME/data/export` | export da Silver que o dbt lê |
+| `FINFLOW_DATA_DIR` | `$FINFLOW_HOME/data` | dados do pipeline; relativo parte de `FINFLOW_HOME`. As CLIs leem a mesma variável |
+| `FINFLOW_EXPORT_DIR` | `$FINFLOW_DATA_DIR/export` | export da Silver que o dbt lê. Só mude se o export também gravar lá |
 
-Bronze e Silver passam por `scripts/spark/run.sh` (venv do Spark). O `dbt build` usa o executável `dbt` ao lado de `FINFLOW_PYTHON`, então a venv do FinFlow precisa de `make setup-dbt`. O Spark roda em série: não dispare duas DAGs ao mesmo tempo no WSL de 1,8 GB (a trava por etapa devolve 4 e a segunda é pulada, sem dano).
+Bronze, Silver e export passam por `scripts/spark/run.sh` (venv do Spark). O `dbt build` usa o executável `dbt` ao lado de `FINFLOW_PYTHON`, então a venv do FinFlow precisa de `make setup-dbt`. O Spark roda em série: não dispare duas DAGs ao mesmo tempo no WSL de 1,8 GB (a trava por etapa devolve 4 e a segunda é pulada, sem dano).
 
 ## Limitações atuais
 
-- **O export da Silver para Parquet ainda não é tarefa das DAGs.** A CLI existe (`make export`), mas as DAGs vão de `silver` direto para `dbt_build`. A tarefa `dbt_build` fica `skipped` quando `FINFLOW_EXPORT_DIR` não existe, em vez de falhar todo dia.
 - Os testes sem Airflow (`make test`) conferem estrutura e política de códigos com dublês do Airflow. A execução real (`airflow dags test`, clear de tarefa, falha forçada) ainda não foi feita neste ambiente; ver o relatório da fase.
 - Não há callback de falha gravando em `ops.pipeline_metrics`: a tabela ainda não existe (Fase 7).
 
@@ -59,5 +59,7 @@ Bronze e Silver passam por `scripts/spark/run.sh` (venv do Spark). O `dbt build`
 
 - **Tarefa `skipped` com "outra execução da etapa está em andamento"**: esperado (código 4). Conferir `make freshness` e `pipeline_runs`; só investigar se a trava ficar presa por horas.
 - **`extract` falhou com código 1**: parcial; os arquivos que falharam estão em `source_files`. O retry roda de novo e converge.
-- **`bronze`/`silver` falharam com 127**: `run.sh` não achou a venv do Spark; rodar `make setup-spark`.
+- **`dbt_build` falhou dizendo que não acha os Parquet**: conferir se `FINFLOW_EXPORT_DIR` aponta para `$FINFLOW_DATA_DIR/export`, onde o export grava. Depois dar clear só na `dbt_build`.
+- **`export` falhou**: o export regrava tudo a partir da Silver, então o retry ou um clear da tarefa é seguro.
+- **`bronze`/`silver`/`export` falharam com 127**: `run.sh` não achou a venv do Spark; rodar `make setup-spark`.
 - **DAG não aparece na interface**: ver erros de importação na própria interface, ou rodar `make dag-test`.

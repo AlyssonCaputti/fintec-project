@@ -44,7 +44,7 @@ A [auditoria de 2026-11-29](docs/reports/audit-2026-11-29.md) avaliou o projeto 
 
 - **Rodada ponta a ponta com dados reais.** Cadastro, histórico, CDI, export e reconciliação só rodaram em testes e fixtures.
 - **Fase 5 real.** O dbt ainda não rodou sobre o export da Silver real, e nenhuma métrica foi conferida à mão contra a cota publicada.
-- **Airflow de verdade.** Os testes sem Airflow usam dublês. O teste que carrega as DAGs no DagBag existe e roda na CI, mas o job do Airflow ainda não passou na `main` (a correção está no PR #5). A execução real (`airflow dags test`, falha forçada) ainda não aconteceu. O export também ainda não é uma tarefa das DAGs.
+- **Airflow de verdade.** Os testes sem Airflow usam dublês. O teste que carrega as DAGs no DagBag roda na CI e passa. A execução real (`airflow dags test`, falha forçada) ainda não aconteceu.
 - **Testes de caos da Fase 4**: queda no meio do MERGE, lotes fora de ordem e retenção da Bronze.
 - **Azure** (Fase 7): Delta no ADLS Gen2, job no Databricks e `pipeline_metrics`.
 - **Resultados do benchmark** Spark × DuckDB e o build do Dockerfile.

@@ -1,4 +1,4 @@
-"""Monta as DAGs do pipeline: extração → Bronze → Silver → Gold, sem lógica de negócio."""
+"""Monta as DAGs do pipeline: extração → Bronze → Silver → export → Gold, sem lógica de negócio."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from airflow.providers.standard.operators.python import PythonOperator
 from airflow.sdk import DAG
 
-from airflow_tasks import run_bronze, run_dbt_build, run_extract, run_silver
+from airflow_tasks import run_bronze, run_dbt_build, run_export, run_extract, run_silver
 
 BRAZIL_TIMEZONE = ZoneInfo("America/Sao_Paulo")
 FIRST_SCHEDULE_DATE = datetime(2026, 1, 1, tzinfo=BRAZIL_TIMEZONE)
@@ -21,6 +21,8 @@ STEP_TIMEOUTS = {
     "extract": timedelta(hours=2),
     "bronze": timedelta(hours=3),
     "silver": timedelta(hours=8),
+    # Ainda sem medição real do export; deixo o mesmo teto do dbt, que lê o mesmo volume.
+    "export": timedelta(hours=1),
     "dbt_build": timedelta(hours=1),
 }
 RUN_TIMEOUT = timedelta(hours=18)
@@ -60,8 +62,9 @@ def build_pipeline_dag(spec: PipelineDagSpec) -> DAG:
         extract = _task("extract", run_extract, extract_arguments)
         bronze = _task("bronze", run_bronze)
         silver = _task("silver", run_silver)
+        export = _task("export", run_export)
         dbt_build = _task("dbt_build", run_dbt_build)
-        extract >> bronze >> silver >> dbt_build
+        extract >> bronze >> silver >> export >> dbt_build
     return dag
 
 

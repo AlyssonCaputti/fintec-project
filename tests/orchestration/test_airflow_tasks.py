@@ -61,11 +61,39 @@ def test_missing_executable_is_a_retryable_error(airflow_tasks: Any, tmp_path: P
         airflow_tasks.run_cli_command(["finflow-executable-that-does-not-exist"], tmp_path)
 
 
-def test_dbt_is_skipped_while_there_is_no_silver_export(
+def recorded_cli_calls(airflow_tasks: Any, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    calls: list[dict] = []
+
+    def record_call(command, working_directory, environment=None) -> None:
+        calls.append(
+            {"command": command, "working_directory": working_directory, "env": environment}
+        )
+
+    monkeypatch.setattr(airflow_tasks, "run_cli_command", record_call)
+    return calls
+
+
+def test_export_runs_the_export_cli_through_the_spark_runner(
     airflow_tasks: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("FINFLOW_HOME", str(tmp_path))
-    monkeypatch.setenv("FINFLOW_EXPORT_DIR", str(tmp_path / "missing_export"))
+    calls = recorded_cli_calls(airflow_tasks, monkeypatch)
 
-    with pytest.raises(FakeSkipException, match="export"):
-        airflow_tasks.run_dbt_build()
+    airflow_tasks.run_export()
+
+    assert calls[0]["command"][-2:] == ["-m", "finflow.export"]
+    assert calls[0]["working_directory"] == tmp_path
+
+
+def test_dbt_build_reads_the_directory_the_export_wrote(
+    airflow_tasks: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FINFLOW_HOME", str(tmp_path))
+    monkeypatch.setenv("FINFLOW_DATA_DIR", str(tmp_path / "shared"))
+    monkeypatch.delenv("FINFLOW_EXPORT_DIR", raising=False)
+    calls = recorded_cli_calls(airflow_tasks, monkeypatch)
+
+    airflow_tasks.run_dbt_build()
+
+    assert calls[0]["command"][1] == "build"
+    assert calls[0]["env"]["FINFLOW_EXPORT_DIR"] == str(tmp_path / "shared" / "export")

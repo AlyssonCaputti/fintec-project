@@ -8,7 +8,7 @@ import pytest
 pytestmark = pytest.mark.airflow
 
 DAGS_DIRECTORY = Path(__file__).resolve().parents[3] / "orchestration" / "dags"
-EXPECTED_TASK_ORDER = ["extract", "bronze", "silver", "dbt_build"]
+EXPECTED_TASK_ORDER = ["extract", "bronze", "silver", "export", "dbt_build"]
 
 
 @pytest.fixture(scope="module")
@@ -26,7 +26,7 @@ def test_dags_import_without_errors(dag_bag) -> None:
 
 
 @pytest.mark.parametrize("dag_id", ["cvm_daily", "cvm_weekly", "cvm_backfill"])
-def test_dag_chains_the_four_steps(dag_bag, dag_id: str) -> None:
+def test_dag_chains_the_five_steps(dag_bag, dag_id: str) -> None:
     dag = dag_bag.get_dag(dag_id)
 
     assert dag.max_active_runs == 1

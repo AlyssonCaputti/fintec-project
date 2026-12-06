@@ -15,7 +15,7 @@ Documentos de referência: [SPEC](SPEC.md) (o quê e por quê), [SDD](SDD.md) (c
 | 5 Gold em dbt (antecipada, sobre fixtures) | Na `main` | 24 testes de paridade e `dbt build` verdes nas fixtures; teste de meio-par provado contra meio-acima (ADR-0007); ainda não validada com a Silver real |
 | 3b Cadastro (SCD2, LGPD) e CDI na Silver | Código e testes na `main` | Bronze e Silver do cadastro e do CDI, HMAC do gestor, SCD2, `cad_fi_hist`, expurgo de 90 dias e export Parquet (SDD §5.4); falta a rodada com dados reais |
 | 4 Idempotência de ponta a ponta, caos e reconciliação | Reconciliação do PL na `main`; o resto a fazer | reconciliação em Spark conferida com referência em Python; caos, lotes fora de ordem e retenção da Bronze a fazer |
-| 6 Airflow | Código e testes na `main` | 3 DAGs (`cvm_daily`, `cvm_weekly`, `cvm_backfill`); execução real pendente e o export ainda fora das DAGs ([runbook](runbooks/airflow.md)) |
+| 6 Airflow | Código e testes na `main` | 3 DAGs (`cvm_daily`, `cvm_weekly`, `cvm_backfill`) com `silver >> export >> dbt_build`; execução real pendente ([runbook](runbooks/airflow.md)) |
 | 7 Azure e observabilidade | A fazer | |
 | 8 Benchmark, Docker e demo | Código na `main` | `make demo` sobre fixtures; Dockerfile sem build executado; benchmark sem resultados ([metodologia](benchmark_methodology.md)) |
 
@@ -35,7 +35,7 @@ Documentos de referência: [SPEC](SPEC.md) (o quê e por quê), [SDD](SDD.md) (c
    - política de retenção da Bronze e VACUUM, depois de medir quantas versões a CVM republica por competência;
    - contador de reparos para o `txnVersion` (hoje uma contagem divergente deixa a versão presa).
 5. **Fase 5 real:** rodar o dbt sobre a Silver real e conferir uma métrica à mão contra a cota publicada. Depois, opcional: app de demonstração (Streamlit) sobre a Gold agregada.
-6. **Fase 6 Airflow**: rodar as DAGs de verdade e incluir o export entre `silver` e `dbt_build`. **Fase 7 Azure** (Delta no ADLS Gen2 e job no Databricks). **Fase 8**: rodar o benchmark Spark × DuckDB e o build do Dockerfile.
+6. **Fase 6 Airflow**: rodar as DAGs de verdade (o export já entra entre `silver` e `dbt_build`). **Fase 7 Azure** (Delta no ADLS Gen2 e job no Databricks). **Fase 8**: rodar o benchmark Spark × DuckDB e o build do Dockerfile.
 
 ## 4. Pendências da auditoria ainda abertas
 

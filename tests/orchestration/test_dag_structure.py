@@ -9,7 +9,7 @@ import pytest
 from dag_stubs import FakeDag, FakeParam, install_airflow_stubs
 
 DAG_MODULES = ["cvm_daily", "cvm_weekly", "cvm_backfill"]
-EXPECTED_TASK_ORDER = ["extract", "bronze", "silver", "dbt_build"]
+EXPECTED_TASK_ORDER = ["extract", "bronze", "silver", "export", "dbt_build"]
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def test_each_dag_has_the_expected_id(dags: dict[str, FakeDag]) -> None:
 
 
 @pytest.mark.parametrize("module_name", DAG_MODULES)
-def test_tasks_are_chained_from_extraction_to_gold(
+def test_tasks_are_chained_from_extraction_through_export_to_gold(
     dags: dict[str, FakeDag], module_name: str
 ) -> None:
     tasks = dags[module_name].tasks
