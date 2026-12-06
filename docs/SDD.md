@@ -162,6 +162,11 @@ Regras de `pipeline_runs`:
 - `trigger`: `backfill` na extração com `--mode backfill`, `manual` no resto até a Fase 6, quando o Airflow passa a informar `schedule`.
 - Profiling não grava: é diagnóstico, fora do caminho crítico.
 
+Regras de `pipeline_metrics` (migração 3, `ops.metrics_recorder.MetricsRecorder`):
+- `run_exclusively` grava ao fim de toda execução de extract, bronze, silver e export, inclusive quando a etapa levanta: `duration_seconds` e os fatos que a execução deixou no controle pelo seu `run_id` (de `source_files`: `files_checked`, `files_downloaded`, `files_unchanged`, `files_failed`, `bytes_downloaded`; de `bronze_ingestions`: `bronze_members`, `rows_bronze`, `bronze_members_quarantined`, `bronze_members_failed`; `throughput_rows_s` quando há `rows_bronze`). Falha ao gravar métricas vai para o log e não muda o status nem o código de saída.
+- O export grava `rows_<tabela>` por tabela exportada.
+- Ainda não gravadas: as contagens da Silver (`rows_silver_inserted`, `rows_silver_updated`, `rows_quarantined`), que seguem no log JSON, `reconciliation_divergent` e as métricas de frescor da SPEC §9.
+
 ### 5.3 Bronze
 
 Uma linha por linha de CSV por versão de arquivo. Todas as colunas de origem como `STRING`, mais:
@@ -210,7 +215,7 @@ Como foi implementado (Fase 3a, [ADR-0008](decisions/ADR-0008-silver-recalcula-a
 - **Balanço conferido depois da escrita** (BR-RUN-05): linhas lidas = `rows_written` registradas = vigentes gravadas + substituídas + quarentena gravada, e vigentes = chaves distintas aceitas. Se não fechar, `SilverBalanceError`: a competência falha e não é registrada como consumida.
 - **Data fora do mês do CSV vira `INVALID_DATE`** (extensão da BR-VAL-04), para o recálculo por partição não espalhar uma chave por duas partições.
 - Sem UDF Python: CNPJ (normalização e DV alfanumérico), datas e números são expressões do Spark; a paridade do CNPJ com `contracts.cnpj` é testada.
-- Métricas por execução ficam no log JSON (`rows_bronze`, `rows_silver_inserted`, `rows_silver_updated`, `rows_quarantined`, `duration_seconds`, com inserções/atualizações tiradas do `operationMetrics` do MERGE); `pipeline_metrics` ainda não existe e entra na Fase 7.
+- Métricas por execução ficam no log JSON (`rows_bronze`, `rows_silver_inserted`, `rows_silver_updated`, `rows_quarantined`, `duration_seconds`, com inserções/atualizações tiradas do `operationMetrics` do MERGE). Em `pipeline_metrics` a Silver por enquanto só tem `duration_seconds` (§5.2).
 
 #### 5.4.1 Contrato de export da Silver para a Gold — a confirmar na Fase 3
 
@@ -371,7 +376,7 @@ Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
 - **Logs:** JSON em stderr, uma linha por evento, campos `timestamp`, `level`, `logger`, `message`, `run_id` + campos do evento. `run_id` não pode ser sobrescrito. Nunca linha bruta de cadastro nem dado pessoal.
 - **Frescor:** view `source_freshness` (`make freshness`); o alerta de > 36 h da Fase 7 lê dela.
 - **Execuções:** `pipeline_runs` (eventos de início e fim) e a view `pipeline_run_summary` respondem "o que rodou, quando, com que parâmetros e como terminou" sem ler log.
-- **Métricas:** `pipeline_metrics` (SPEC §9), gravadas por cada etapa ao fim.
+- **Métricas:** `pipeline_metrics` (SPEC §9), gravadas ao fim de cada etapa (§5.2).
 - **Alertas (Fase 7):** freshness da fonte > 36 h, volume ±50% vs. média de 4 semanas, layout desconhecido, qualquer FAILED.
 
 ## 10. Segurança e privacidade
