@@ -2,7 +2,7 @@
 
 Lakehouse de dados públicos de fundos de investimento brasileiros (CVM) e do CDI (Banco Central).
 
-A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de cerca de 26 mil fundos e classes. Os arquivos são republicados com correções retroativas, já tiveram três layouts diferentes (um deles mudando dentro do mesmo ZIP), usam formatos de CNPJ diferentes entre fontes e trazem dados pessoais no cadastro. O FinFlow ingere esse histórico de forma incremental e idempotente, registra cada correção, reconcilia patrimônio, cota e fluxos e entrega métricas de mercado.
+A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de fundos e classes. Nos meses que perfilei, de 2020 a 2026, são entre 17 mil e 26 mil CNPJs distintos por mês ([docs/profiling](docs/profiling/fund_daily_report.md)). Os arquivos são republicados com correções retroativas, já tiveram três layouts diferentes (um deles mudando dentro do mesmo ZIP), usam formatos de CNPJ diferentes entre fontes e trazem dados pessoais no cadastro. O FinFlow ingere esse histórico de forma incremental e idempotente, registra cada correção, reconcilia patrimônio, cota e fluxos e entrega métricas de mercado.
 
 > Em construção. Bronze e Silver do informe diário já rodaram sobre dados reais.
 > Cadastro, CDI, export, reconciliação, Airflow e benchmark têm código e testes na `main`. A imagem Docker da demo passa por build e roda a demo na CI. Falta rodar tudo ponta a ponta com dados reais.
