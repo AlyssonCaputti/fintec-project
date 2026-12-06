@@ -12,8 +12,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends make \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --create-home --uid 1000 finflow
+    && useradd --create-home --uid 1000 finflow \
+    && install --directory --owner finflow --group finflow /app
 
+# O WORKDIR criaria /app como root; criada antes com dono finflow, a venv e a demo podem gravar.
 WORKDIR /app
 USER finflow
 
