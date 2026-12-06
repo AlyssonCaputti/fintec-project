@@ -4,17 +4,24 @@ Lakehouse de dados públicos de fundos de investimento brasileiros (CVM) e do CD
 
 A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de cerca de 26 mil fundos e classes. Os arquivos são republicados com correções retroativas, já tiveram três layouts diferentes (um deles mudando dentro do mesmo ZIP), usam formatos de CNPJ diferentes entre fontes e trazem dados pessoais no cadastro. O FinFlow ingere esse histórico de forma incremental e idempotente, registra cada correção, reconcilia patrimônio, cota e fluxos e entrega métricas de mercado.
 
-> Em construção. Fases 1 (fundação e extração) e 2 (Bronze) concluídas; Fase 3 (Silver e qualidade) em andamento.
-> Estado avaliado na [auditoria de 2026-11-29](docs/reports/audit-2026-11-29.md).
+> Em construção. Bronze e Silver do informe diário já rodaram sobre dados reais.
+> Cadastro, CDI, export, reconciliação, Airflow, Docker e benchmark têm código e testes na `main`. Falta rodar tudo ponta a ponta com dados reais.
 
 ## Estado atual
 
 | Fase | Status | Evidência |
 |---|---|---|
 | 1 Fundação e extração | concluída com ressalvas | [relatório](docs/reports/phase-1-foundation.md) |
-| 2 Bronze (Spark + Delta) | concluída — 6.594.413 linhas reais, 16 de 16 CSVs com contagem fechando | [relatório](docs/reports/phase-2-bronze.md) |
-| 3 Silver e qualidade | informe diário entregue (3a); cadastro e CDI em andamento | [relatório 3a](docs/reports/phase-3a-silver-fund-daily.md) |
-| 4 a 8 | não iniciadas | [SPEC §12](docs/SPEC.md) |
+| 2 Bronze (Spark + Delta) | concluída: 6.594.413 linhas reais, 16 de 16 CSVs com contagem fechando | [relatório](docs/reports/phase-2-bronze.md) |
+| 3a Silver do informe diário | concluída com dados reais de 2023-11 e 2023-12 | [relatório 3a](docs/reports/phase-3a-silver-fund-daily.md) |
+| 3b Silver do cadastro e do CDI | código e testes na `main`; rodada com dados reais pendente | [SDD §5.4](docs/SDD.md), [runbook](docs/runbooks/silver.md) |
+| 4 Idempotência, caos e reconciliação | reconciliação do PL com código e testes; testes de caos a fazer | [SDD §5.4](docs/SDD.md) |
+| 5 Gold em dbt | validada só sobre fixtures; falta rodar sobre a Silver real | [runbook](docs/runbooks/dbt.md) |
+| 6 Airflow | 3 DAGs com código e testes; execução real pendente | [runbook](docs/runbooks/airflow.md) |
+| 7 Azure e observabilidade | não iniciada | [SPEC §12](docs/SPEC.md) |
+| 8 Benchmark, Docker e demo | `make demo` pronto; Dockerfile sem build executado; benchmark sem resultados | [metodologia](docs/benchmark_methodology.md) |
+
+A [auditoria de 2026-11-29](docs/reports/audit-2026-11-29.md) avaliou o projeto antes da 3b, do Airflow e da Fase 8.
 
 ## O que já funciona
 
@@ -26,8 +33,21 @@ A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de c
 - **Plano de controle consultável** (SQLite, append-only garantido por trigger): cada verificação de arquivo (`source_files`), cada CSV ingerido (`bronze_ingestions`), cada execução com início, fim e status (`pipeline_runs`) e o frescor de cada fonte (`make freshness`).
 - **Calendário de dias úteis** nacional (feriados conferidos contra a ANBIMA de 2001 a 2027 e contra as datas reais de publicação do CDI), base da reconciliação e da contagem de lacunas.
 - **Profiling dos dados reais**, que guiou os contratos: [informe diário](docs/profiling/fund_daily_report.md), [cadastro](docs/profiling/registry_report.md), [CDI](docs/profiling/cdi_report.md).
-- **Gold em dbt + DuckDB, adiantada e validada só contra fixtures** (a Silver real ainda não exporta): marts com grão declarado e testado, métricas de mercado em decimal, paridade com um cálculo independente em Python e `dbt docs` com linhagem ([runbook](docs/runbooks/dbt.md), [ADR-0007](docs/decisions/ADR-0007-gold-em-dbt-sobre-parquet.md)). O contrato de entrada está no [SDD §5.4.1](docs/SDD.md) e depende de confirmação na Fase 3.
+- **Silver do cadastro e do CDI**: cadastro com histórico em SCD2 e gestor como relação 1:N. O CPF do gestor pessoa física vira HMAC e o nome não entra na Silver. O CDI é validado item a item e só o item inválido vai para a quarentena. O histórico `cad_fi_hist` entra por período ([runbook](docs/runbooks/silver.md), [ADR-0006](docs/decisions/ADR-0006-retencao-lgpd-do-cadastro.md)).
+- **Expurgo de 90 dias** do bruto do cadastro na landing e na Bronze, com cada arquivo registrado em `retention_purges` (LGPD).
+- **Export Parquet da Silver** (`make export`) no contrato que a Gold lê, com **reconciliação do PL** por série e dia em Spark, conferida contra uma referência em Python.
+- **Airflow com 3 DAGs** (`cvm_daily`, `cvm_weekly`, `cvm_backfill`) que só encadeiam as CLIs e traduzem os códigos de saída, com retries e timeouts ([runbook](docs/runbooks/airflow.md)).
+- **Gold em dbt + DuckDB, validada só contra fixtures** (o export ainda não rodou sobre a Silver real): marts com grão declarado e testado, métricas de mercado em decimal, paridade com um cálculo independente em Python e `dbt docs` com linhagem ([runbook](docs/runbooks/dbt.md), [ADR-0007](docs/decisions/ADR-0007-gold-em-dbt-sobre-parquet.md)). O contrato de entrada está no [SDD §5.4.1](docs/SDD.md) e o export já grava nele.
 - **Qualidade e cadeia de suprimentos**: lint, testes com piso de 90% de cobertura, bandit, pip-audit nos três lockfiles (com hash), gitleaks e actions fixadas por SHA.
+
+## O que ainda não está feito
+
+- **Rodada ponta a ponta com dados reais.** Cadastro, histórico, CDI, export e reconciliação só rodaram em testes e fixtures.
+- **Fase 5 real.** O dbt ainda não rodou sobre o export da Silver real, e nenhuma métrica foi conferida à mão contra a cota publicada.
+- **Airflow de verdade.** As DAGs foram testadas com o DagBag e com dublês. A execução real (`airflow dags test`, falha forçada) ainda não aconteceu. O export também ainda não é uma tarefa das DAGs.
+- **Testes de caos da Fase 4**: queda no meio do MERGE, lotes fora de ordem e retenção da Bronze.
+- **Azure** (Fase 7): Delta no ADLS Gen2, job no Databricks e `pipeline_metrics`.
+- **Resultados do benchmark** Spark × DuckDB e o build do Dockerfile.
 
 ## Demonstração
 
@@ -72,6 +92,7 @@ make freshness                                                    # frescor de c
 make setup-spark   # WSL: uv, Python 3.12, Temurin 17, venv do Spark e teste de fumaça do Delta
 make bronze        # versões baixadas → Bronze Delta
 make silver        # competências com CSV novo → Silver (ARGS="--full-rebuild" refaz todas)
+make export        # Silver → Parquet em data/export, com a reconciliação do PL
 make test-spark    # testes que precisam de Spark
 
 make setup-dbt     # dbt + DuckDB (lock próprio, sem Spark)
