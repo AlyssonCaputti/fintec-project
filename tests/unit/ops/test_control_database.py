@@ -11,6 +11,7 @@ from finflow.ops.control_database import (
     connect_control_database,
     migrate,
 )
+from finflow.ops.control_schema import BASELINE, RETENTION_PURGES
 from finflow.ops.source_file_registry import SourceFileRegistry
 
 EXPECTED_TABLES = {
@@ -19,6 +20,7 @@ EXPECTED_TABLES = {
     "silver_consumptions",
     "pipeline_runs",
     "retention_purges",
+    "pipeline_metrics",
 }
 
 
@@ -192,3 +194,16 @@ def test_failed_migration_leaves_the_previous_version_intact(tmp_path: Path) -> 
 
     assert scalar(database_path, "PRAGMA user_version") == 1
     assert "half_done" not in table_names(database_path)
+
+
+def test_database_from_the_previous_version_gains_pipeline_metrics(database_path: Path) -> None:
+    database_path.parent.mkdir(parents=True)
+    previous = sqlite3.connect(database_path)
+    migrate(previous, (BASELINE, RETENTION_PURGES))
+    previous.close()
+
+    with connect_control_database(database_path):
+        pass
+
+    assert scalar(database_path, "PRAGMA user_version") == CURRENT_SCHEMA_VERSION
+    assert "pipeline_metrics" in table_names(database_path)

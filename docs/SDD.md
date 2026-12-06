@@ -140,7 +140,7 @@ O esquema é versionado por `PRAGMA user_version` (migrações em `ops/control_s
 | `retention_purges` | um snapshot bruto do cadastro expurgado (ADR-0006) | run_id, source, source_file_sha256, snapshot_date, landing_path, reason (`LGPD_RETENTION`), purged_at | `source_file_sha256` — índice único; triggers recusam UPDATE e DELETE |
 | `silver_consumptions` | um CSV da Bronze incorporado por uma entidade da Silver numa execução | run_id, entity, source_file_sha256, csv_member, bronze_partition, consumed_at | nenhuma: reexecução e rebuild registram de novo; o conjunto consumido é o `DISTINCT (entity, source_file_sha256, csv_member)` |
 | `pipeline_runs` *(existe)* | um evento de uma execução (`run_started` ou `run_finished`) | run_id, pipeline, event, status {RUNNING, SUCCEEDED, PARTIAL, FAILED}, trigger {manual, schedule, backfill} e parameters (JSON) no início, recorded_at | `(run_id, event)` — índice único |
-| `pipeline_metrics` | uma métrica de uma etapa de uma execução | run_id, step, metric_name, metric_value, recorded_at | `(run_id, step, metric_name)` |
+| `pipeline_metrics` | uma métrica de uma etapa de uma execução | run_id, step, metric_name, metric_value (NUMERIC: contagem inteira, duração real), recorded_at | `(run_id, step, metric_name)` — índice único; triggers recusam UPDATE e DELETE |
 
 Views de leitura (derivadas, nunca gravadas):
 
