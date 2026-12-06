@@ -148,6 +148,33 @@ jobs:
       - name: Testes das DAGs
         run: python -m pytest tests/orchestration/airflow_integration -m airflow
 
+  docker:
+    # A máquina de desenvolvimento não tem memória para o Docker; o build da imagem e a demo
+    # dentro dela são validados aqui.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Build da imagem da demo
+        run: docker build --tag finflow-demo .
+
+      - name: make demo dentro da imagem
+        # Com o shell explícito o GitHub liga o pipefail, e uma falha da demo não some no tee.
+        # O usuário da imagem (uid 1000) não é o do runner; abro a pasta montada para ele gravar.
+        shell: bash
+        run: |
+          mkdir demo-output
+          chmod 777 demo-output
+          docker run --rm --network none --volume "$PWD/demo-output:/app/data/demo" finflow-demo \
+            | tee demo-summary.txt
+
+      - name: Conferir a Gold gerada
+        run: |
+          grep --quiet "Gold gerada em /app/data/demo/warehouse/finflow.duckdb" demo-summary.txt
+          grep --quiet "fct_fund_daily:" demo-summary.txt
+          test -s demo-output/warehouse/finflow.duckdb
+
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 5
