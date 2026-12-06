@@ -17,11 +17,46 @@ A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de c
 | 3b Silver do cadastro e do CDI | código e testes na `main`; rodada com dados reais pendente | [SDD §5.4](docs/SDD.md), [runbook](docs/runbooks/silver.md) |
 | 4 Idempotência, caos e reconciliação | reconciliação do PL com código e testes; testes de caos a fazer | [SDD §5.4](docs/SDD.md) |
 | 5 Gold em dbt | validada só sobre fixtures; falta rodar sobre a Silver real | [runbook](docs/runbooks/dbt.md) |
-| 6 Airflow | 3 DAGs com código e testes; execução real pendente | [runbook](docs/runbooks/airflow.md) |
-| 7 Azure e observabilidade | não iniciada | [SPEC §12](docs/SPEC.md) |
+| 6 Airflow | 3 DAGs com código e testes, export entre Silver e dbt; execução real pendente | [runbook](docs/runbooks/airflow.md) |
+| 7 Azure e observabilidade | métricas locais por etapa (`make metrics`); Azure a fazer | [SDD §5.2](docs/SDD.md) |
 | 8 Benchmark, Docker e demo | `make demo` pronto; Dockerfile sem build executado; benchmark sem resultados | [metodologia](docs/benchmark_methodology.md) |
 
 A [auditoria de 2026-11-29](docs/reports/audit-2026-11-29.md) avaliou o projeto antes da 3b, do Airflow e da Fase 8.
+
+## Arquitetura
+
+Cada etapa é uma CLI com trava própria e códigos de saída fixos. O Airflow só encadeia as CLIs. As linhas tracejadas são o plano de controle: cada etapa grava início, fim e métricas no SQLite. O detalhe está no [SDD](docs/SDD.md).
+
+```mermaid
+flowchart LR
+    cvm["Portal de dados da CVM<br/>ZIP e CSV"]
+    bcb["API SGS do BCB<br/>CDI"]
+    extract["extract<br/>Python + httpx"]
+    landing[("landing imutável<br/>nomeada pelo SHA-256")]
+    bronze["bronze<br/>PySpark + Delta"]
+    bronze_table[("Bronze Delta<br/>tudo como texto")]
+    silver["silver<br/>PySpark + Delta"]
+    silver_table[("Silver Delta<br/>tipada, quarentena, SCD2")]
+    export["export<br/>Parquet + reconciliação do PL"]
+    parquet[("export Parquet<br/>contrato da Gold")]
+    dbt["dbt build<br/>dbt + DuckDB"]
+    gold[("Gold no DuckDB<br/>fatos, dimensões, métricas")]
+    control[("banco de controle SQLite<br/>arquivos, ingestões, execuções, métricas")]
+    airflow{{"Airflow<br/>cvm_daily, cvm_weekly, cvm_backfill"}}
+    adls[("Azure ADLS Gen2<br/>Fase 7, a fazer")]
+
+    cvm -->|GET condicional| extract
+    bcb --> extract
+    extract --> landing --> bronze --> bronze_table --> silver --> silver_table
+    silver_table --> export --> parquet --> dbt --> gold
+    extract -.-> control
+    bronze -.-> control
+    silver -.-> control
+    export -.-> control
+    airflow -.->|encadeia as CLIs| extract
+    airflow -.->|falha definitiva| control
+    silver_table -.- adls
+```
 
 ## O que já funciona
 
