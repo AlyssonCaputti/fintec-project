@@ -62,6 +62,25 @@ def export_command(environment: PipelineEnvironment) -> list[str]:
     return [*environment.spark_runner, "-m", "finflow.export"]
 
 
+def record_failure_command(
+    environment: PipelineEnvironment, dag_id: str, task_id: str, run_id: str, try_number: int
+) -> list[str]:
+    return [
+        str(environment.python),
+        "-m",
+        "finflow.ops",
+        "record-failure",
+        "--dag-id",
+        dag_id,
+        "--task-id",
+        task_id,
+        "--airflow-run-id",
+        run_id,
+        "--try-number",
+        str(try_number),
+    ]
+
+
 def dbt_command(environment: PipelineEnvironment) -> list[str]:
     return [
         str(environment.dbt_executable),

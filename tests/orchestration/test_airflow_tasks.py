@@ -97,3 +97,49 @@ def test_dbt_build_reads_the_directory_the_export_wrote(
 
     assert calls[0]["command"][1] == "build"
     assert calls[0]["env"]["FINFLOW_EXPORT_DIR"] == str(tmp_path / "shared" / "export")
+
+
+FAILED_TASK_CONTEXT = {
+    "ti": types.SimpleNamespace(
+        dag_id="cvm_daily", task_id="silver", run_id="scheduled__2026-12-06", try_number=3
+    )
+}
+
+
+def test_failure_callback_records_the_failed_try(
+    airflow_tasks: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FINFLOW_HOME", str(tmp_path))
+    streamed_commands: list[list[str]] = []
+
+    def stream_successfully(command, working_directory, environment) -> int:
+        streamed_commands.append(command)
+        return 0
+
+    monkeypatch.setattr(airflow_tasks, "_stream_command", stream_successfully)
+
+    airflow_tasks.record_task_failure(FAILED_TASK_CONTEXT)
+
+    (command,) = streamed_commands
+    assert command[1:] == [
+        "-m",
+        "finflow.ops",
+        "record-failure",
+        "--dag-id",
+        "cvm_daily",
+        "--task-id",
+        "silver",
+        "--airflow-run-id",
+        "scheduled__2026-12-06",
+        "--try-number",
+        "3",
+    ]
+
+
+def test_failure_callback_never_raises_when_recording_fails(
+    airflow_tasks: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FINFLOW_HOME", str(tmp_path))
+    monkeypatch.setenv("FINFLOW_PYTHON", "finflow-python-that-does-not-exist")
+
+    airflow_tasks.record_task_failure(FAILED_TASK_CONTEXT)

@@ -165,7 +165,7 @@ Regras de `pipeline_runs`:
 Regras de `pipeline_metrics` (migração 3, `ops.metrics_recorder.MetricsRecorder`):
 - `run_exclusively` grava ao fim de toda execução de extract, bronze, silver e export, inclusive quando a etapa levanta: `duration_seconds` e os fatos que a execução deixou no controle pelo seu `run_id` (de `source_files`: `files_checked`, `files_downloaded`, `files_unchanged`, `files_failed`, `bytes_downloaded`; de `bronze_ingestions`: `bronze_members`, `rows_bronze`, `bronze_members_quarantined`, `bronze_members_failed`; `throughput_rows_s` quando há `rows_bronze`). Falha ao gravar métricas vai para o log e não muda o status nem o código de saída.
 - O export grava `rows_<tabela>` por tabela exportada.
-- `python -m finflow.ops record-failure` grava `failed_try` com `run_id = <run_id do Airflow>#<tentativa>` e `step = <dag_id>.<task_id>`. A tentativa entra no `run_id` porque um clear seguido de nova falha repetiria a chave.
+- O `on_failure_callback` das DAGs chama `python -m finflow.ops record-failure`, que grava `failed_try` com `run_id = <run_id do Airflow>#<tentativa>` e `step = <dag_id>.<task_id>`. A tentativa entra no `run_id` porque um clear seguido de nova falha repetiria a chave.
 - Ainda não gravadas: as contagens da Silver (`rows_silver_inserted`, `rows_silver_updated`, `rows_quarantined`), que seguem no log JSON, `reconciliation_divergent` e as métricas de frescor da SPEC §9.
 
 ### 5.3 Bronze
@@ -379,7 +379,7 @@ Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
 - **Logs:** JSON em stderr, uma linha por evento, campos `timestamp`, `level`, `logger`, `message`, `run_id` + campos do evento. `run_id` não pode ser sobrescrito. Nunca linha bruta de cadastro nem dado pessoal.
 - **Frescor:** view `source_freshness` (`make freshness`); o alerta de > 36 h da Fase 7 lê dela.
 - **Execuções:** `pipeline_runs` (eventos de início e fim) e a view `pipeline_run_summary` respondem "o que rodou, quando, com que parâmetros e como terminou" sem ler log.
-- **Métricas:** `pipeline_metrics` (SPEC §9), gravadas ao fim de cada etapa (§5.2); `make metrics` imprime as mais recentes.
+- **Métricas:** `pipeline_metrics` (SPEC §9), gravadas ao fim de cada etapa e pela falha definitiva de uma tarefa do Airflow (§5.2); `make metrics` imprime as mais recentes.
 - **Alertas (Fase 7):** freshness da fonte > 36 h, volume ±50% vs. média de 4 semanas, layout desconhecido, qualquer FAILED.
 
 ## 10. Segurança e privacidade

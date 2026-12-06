@@ -9,7 +9,14 @@ from zoneinfo import ZoneInfo
 from airflow.providers.standard.operators.python import PythonOperator
 from airflow.sdk import DAG
 
-from airflow_tasks import run_bronze, run_dbt_build, run_export, run_extract, run_silver
+from airflow_tasks import (
+    record_task_failure,
+    run_bronze,
+    run_dbt_build,
+    run_export,
+    run_extract,
+    run_silver,
+)
 
 BRAZIL_TIMEZONE = ZoneInfo("America/Sao_Paulo")
 FIRST_SCHEDULE_DATE = datetime(2026, 1, 1, tzinfo=BRAZIL_TIMEZONE)
@@ -54,6 +61,8 @@ def build_pipeline_dag(spec: PipelineDagSpec) -> DAG:
             "retry_delay": RETRY_DELAY,
             "retry_exponential_backoff": True,
             "max_retry_delay": MAX_RETRY_DELAY,
+            # Só a falha definitiva, depois dos retries, vira métrica em ops.pipeline_metrics.
+            "on_failure_callback": record_task_failure,
         },
         params=spec.params or {},
         tags=["finflow", *spec.tags],
