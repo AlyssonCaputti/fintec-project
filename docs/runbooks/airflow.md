@@ -14,6 +14,8 @@ Todas seguem a mesma cadeia: `extract → bronze → silver → export → dbt_b
 
 Configuração comum: `max_active_runs=1`, `catchup=False` (cada execução já processa o que estiver pendente), 2 retries com backoff exponencial a partir de 10 minutos, `execution_timeout` por tarefa e `dagrun_timeout` de 18 horas.
 
+Quando uma tarefa falha de vez (depois dos retries), o `on_failure_callback` roda `python -m finflow.ops record-failure` e grava a tentativa em `ops.pipeline_metrics`, com `step = <dag_id>.<task_id>`. Se essa gravação falhar, fica só um aviso no log da tarefa. `make metrics` mostra essas falhas junto com as métricas das CLIs.
+
 ## Códigos de saída das CLIs
 
 O Airflow traduz o código de saída da CLI em estado da tarefa (`cli_exit_policy.py`):
@@ -53,9 +55,10 @@ Bronze, Silver e export passam por `scripts/spark/run.sh` (venv do Spark). O `db
 ## Limitações atuais
 
 - Os testes sem Airflow (`make test`) conferem estrutura e política de códigos com dublês do Airflow. A execução real (`airflow dags test`, clear de tarefa, falha forçada) ainda não foi feita neste ambiente; ver o relatório da fase.
-- Não há callback de falha gravando em `ops.pipeline_metrics`: a tabela ainda não existe (Fase 7).
 
 ## Quando falha
+
+- **Primeiro passo**: `make metrics` mostra as últimas etapas, com status, duração e contagens. Uma falha vinda do Airflow aparece como `FAILED` com `failed_try`.
 
 - **Tarefa `skipped` com "outra execução da etapa está em andamento"**: esperado (código 4). Conferir `make freshness` e `pipeline_runs`; só investigar se a trava ficar presa por horas.
 - **`extract` falhou com código 1**: parcial; os arquivos que falharam estão em `source_files`. O retry roda de novo e converge.

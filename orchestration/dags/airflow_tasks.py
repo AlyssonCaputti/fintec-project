@@ -5,16 +5,18 @@ import os
 import subprocess  # noqa: S404 - o Airflow só dispara as CLIs do projeto
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from airflow.exceptions import AirflowFailException, AirflowSkipException
 
-from cli_exit_policy import CliOutcome, classify_exit_code
+from cli_exit_policy import SUCCESS_EXIT_CODE, CliOutcome, classify_exit_code
 from pipeline_steps import (
     bronze_command,
     dbt_command,
     export_command,
     extract_command,
     load_pipeline_environment,
+    record_failure_command,
     silver_command,
 )
 
@@ -91,3 +93,20 @@ def run_dbt_build() -> None:
         environment.home,
         {**os.environ, "FINFLOW_EXPORT_DIR": str(environment.export_directory)},
     )
+
+
+def record_task_failure(context: Mapping[str, Any]) -> None:
+    """on_failure_callback: grava a tentativa que falhou em ops.pipeline_metrics pela CLI."""
+    task_instance = context["ti"]
+    environment = load_pipeline_environment()
+    command = record_failure_command(
+        environment,
+        task_instance.dag_id,
+        task_instance.task_id,
+        task_instance.run_id,
+        task_instance.try_number,
+    )
+    exit_code = _stream_command(command, environment.home, None)
+    # O callback roda depois da falha; erguer aqui só esconderia a causa original no log.
+    if exit_code != SUCCESS_EXIT_CODE:
+        logger.warning("falha ao registrar a falha da tarefa: código %s", exit_code)

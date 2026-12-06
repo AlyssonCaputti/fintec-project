@@ -32,3 +32,4 @@ def test_dag_chains_the_five_steps(dag_bag, dag_id: str) -> None:
     assert dag.max_active_runs == 1
     assert [task.task_id for task in dag.topological_sort()] == EXPECTED_TASK_ORDER
     assert all(task.retries >= 1 for task in dag.tasks)
+    assert all(task.on_failure_callback for task in dag.tasks)

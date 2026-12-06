@@ -1,6 +1,6 @@
 import logging
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -8,7 +8,8 @@ import pytest
 from finflow.common.cli import RunStatus
 from finflow.common.clock import FixedClock
 from finflow.common.errors import AnotherRunInProgressError
-from finflow.ops.exclusive_run import run_exclusively
+from finflow.ops.exclusive_run import run_exclusively, run_metrics
+from finflow.ops.metrics_recorder import MetricsRecorder
 from finflow.ops.pipeline_run_registry import (
     PipelineRunRegistry,
     PipelineRunStart,
@@ -112,3 +113,64 @@ def test_failure_to_record_the_finish_keeps_the_original_exception(
     assert "fim da execução" in logged_failure.getMessage()
     assert isinstance(logged_failure.exc_info[1], sqlite3.OperationalError)
     assert not step_lock.is_held
+
+
+class TickingClock:
+    """Relógio que avança um intervalo fixo a cada leitura, para a duração não dar zero."""
+
+    def __init__(self, start: datetime, step: timedelta) -> None:
+        self._current = start
+        self._step = step
+
+    def now(self) -> datetime:
+        current = self._current
+        self._current += self._step
+        return current
+
+
+def test_records_the_duration_of_the_run(step_lock: StepLock, database_path: Path) -> None:
+    clock = TickingClock(CLOCK.now(), timedelta(seconds=1.5))
+
+    run_exclusively(step_lock, database_path, RUN_START, clock, lambda: RunStatus.SUCCEEDED)
+
+    # Leituras: início, fim em pipeline_runs e fim das métricas; a duração vai até a última.
+    assert MetricsRecorder(database_path).metrics_of_step("run-1", "extract") == {
+        "duration_seconds": 3.0
+    }
+
+
+def test_records_metrics_even_when_the_step_raises(
+    step_lock: StepLock, database_path: Path
+) -> None:
+    with pytest.raises(RuntimeError):
+        run_exclusively(step_lock, database_path, RUN_START, CLOCK, fail_unexpectedly)
+
+    assert MetricsRecorder(database_path).metrics_of_step("run-1", "extract") == {
+        "duration_seconds": 0.0
+    }
+
+
+def test_failure_to_record_metrics_does_not_fail_a_finished_run(
+    step_lock: StepLock, database_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse_metrics(*arguments: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(MetricsRecorder, "record", refuse_metrics)
+
+    final_status = run_exclusively(
+        step_lock, database_path, RUN_START, CLOCK, lambda: RunStatus.SUCCEEDED
+    )
+
+    assert final_status is RunStatus.SUCCEEDED
+    assert recorded_status(database_path) is RunStatus.SUCCEEDED
+
+
+def test_run_metrics_add_throughput_only_when_there_are_rows() -> None:
+    assert run_metrics({"rows_bronze": 300}, 2.0) == {
+        "duration_seconds": 2.0,
+        "rows_bronze": 300,
+        "throughput_rows_s": 150.0,
+    }
+    assert run_metrics({"files_checked": 4}, 2.0) == {"duration_seconds": 2.0, "files_checked": 4}
+    assert run_metrics({"rows_bronze": 300}, 0.0) == {"duration_seconds": 0.0, "rows_bronze": 300}

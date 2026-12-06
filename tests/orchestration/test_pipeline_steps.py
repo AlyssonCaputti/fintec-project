@@ -11,6 +11,7 @@ from pipeline_steps import (
     export_command,
     extract_command,
     load_pipeline_environment,
+    record_failure_command,
     silver_command,
 )
 
@@ -94,3 +95,26 @@ def test_dbt_build_uses_the_project_directories(pipeline_environment: PipelineEn
 
     assert command[0] == str(HOME / ".venv" / "bin" / "dbt")
     assert command[1:] == ["build", "--project-dir", "dbt", "--profiles-dir", "dbt"]
+
+
+def test_failure_is_recorded_through_the_control_cli(
+    pipeline_environment: PipelineEnvironment,
+) -> None:
+    command = record_failure_command(
+        pipeline_environment, "cvm_daily", "silver", "scheduled__2026-12-06", 3
+    )
+
+    assert command[0] == str(HOME / ".venv" / "bin" / "python")
+    assert command[1:] == [
+        "-m",
+        "finflow.ops",
+        "record-failure",
+        "--dag-id",
+        "cvm_daily",
+        "--task-id",
+        "silver",
+        "--airflow-run-id",
+        "scheduled__2026-12-06",
+        "--try-number",
+        "3",
+    ]

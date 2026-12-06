@@ -53,6 +53,7 @@ def test_retries_are_configured_for_every_task(dags: dict[str, FakeDag], module_
 
     assert default_args["retries"] >= 1
     assert default_args["retry_exponential_backoff"] is True
+    assert default_args["on_failure_callback"].__name__ == "record_task_failure"
     assert all(task.settings["execution_timeout"] for task in dags[module_name].tasks.values())
 
 

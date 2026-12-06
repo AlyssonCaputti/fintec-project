@@ -140,7 +140,7 @@ O esquema é versionado por `PRAGMA user_version` (migrações em `ops/control_s
 | `retention_purges` | um snapshot bruto do cadastro expurgado (ADR-0006) | run_id, source, source_file_sha256, snapshot_date, landing_path, reason (`LGPD_RETENTION`), purged_at | `source_file_sha256` — índice único; triggers recusam UPDATE e DELETE |
 | `silver_consumptions` | um CSV da Bronze incorporado por uma entidade da Silver numa execução | run_id, entity, source_file_sha256, csv_member, bronze_partition, consumed_at | nenhuma: reexecução e rebuild registram de novo; o conjunto consumido é o `DISTINCT (entity, source_file_sha256, csv_member)` |
 | `pipeline_runs` *(existe)* | um evento de uma execução (`run_started` ou `run_finished`) | run_id, pipeline, event, status {RUNNING, SUCCEEDED, PARTIAL, FAILED}, trigger {manual, schedule, backfill} e parameters (JSON) no início, recorded_at | `(run_id, event)` — índice único |
-| `pipeline_metrics` | uma métrica de uma etapa de uma execução | run_id, step, metric_name, metric_value, recorded_at | `(run_id, step, metric_name)` |
+| `pipeline_metrics` | uma métrica de uma etapa de uma execução | run_id, step, metric_name, metric_value (NUMERIC: contagem inteira, duração real), recorded_at | `(run_id, step, metric_name)` — índice único; triggers recusam UPDATE e DELETE |
 
 Views de leitura (derivadas, nunca gravadas):
 
@@ -161,6 +161,12 @@ Regras de `pipeline_runs`:
 - Gravado por `ops.exclusive_run.run_exclusively`, chamado pelas CLIs de extract e bronze. O banco de controle só é aberto depois de pegar a trava: uma execução recusada com saída 4 não cria arquivo, tabela nem linha. Se a etapa levanta, o fim é gravado como `FAILED` antes de a exceção chegar ao ponto de entrada; se gravar esse fim também falhar, a falha vai para o log com stack trace e a exceção original da etapa é a que segue.
 - `trigger`: `backfill` na extração com `--mode backfill`, `manual` no resto até a Fase 6, quando o Airflow passa a informar `schedule`.
 - Profiling não grava: é diagnóstico, fora do caminho crítico.
+
+Regras de `pipeline_metrics` (migração 3, `ops.metrics_recorder.MetricsRecorder`):
+- `run_exclusively` grava ao fim de toda execução de extract, bronze, silver e export, inclusive quando a etapa levanta: `duration_seconds` e os fatos que a execução deixou no controle pelo seu `run_id` (de `source_files`: `files_checked`, `files_downloaded`, `files_unchanged`, `files_failed`, `bytes_downloaded`; de `bronze_ingestions`: `bronze_members`, `rows_bronze`, `bronze_members_quarantined`, `bronze_members_failed`; `throughput_rows_s` quando há `rows_bronze`). Falha ao gravar métricas vai para o log e não muda o status nem o código de saída.
+- O export grava `rows_<tabela>` por tabela exportada.
+- O `on_failure_callback` das DAGs chama `python -m finflow.ops record-failure`, que grava `failed_try` com `run_id = <run_id do Airflow>#<tentativa>` e `step = <dag_id>.<task_id>`. A tentativa entra no `run_id` porque um clear seguido de nova falha repetiria a chave.
+- Ainda não gravadas: as contagens da Silver (`rows_silver_inserted`, `rows_silver_updated`, `rows_quarantined`), que seguem no log JSON, `reconciliation_divergent` e as métricas de frescor da SPEC §9.
 
 ### 5.3 Bronze
 
@@ -210,7 +216,7 @@ Como foi implementado (Fase 3a, [ADR-0008](decisions/ADR-0008-silver-recalcula-a
 - **Balanço conferido depois da escrita** (BR-RUN-05): linhas lidas = `rows_written` registradas = vigentes gravadas + substituídas + quarentena gravada, e vigentes = chaves distintas aceitas. Se não fechar, `SilverBalanceError`: a competência falha e não é registrada como consumida.
 - **Data fora do mês do CSV vira `INVALID_DATE`** (extensão da BR-VAL-04), para o recálculo por partição não espalhar uma chave por duas partições.
 - Sem UDF Python: CNPJ (normalização e DV alfanumérico), datas e números são expressões do Spark; a paridade do CNPJ com `contracts.cnpj` é testada.
-- Métricas por execução ficam no log JSON (`rows_bronze`, `rows_silver_inserted`, `rows_silver_updated`, `rows_quarantined`, `duration_seconds`, com inserções/atualizações tiradas do `operationMetrics` do MERGE); `pipeline_metrics` ainda não existe e entra na Fase 7.
+- Métricas por execução ficam no log JSON (`rows_bronze`, `rows_silver_inserted`, `rows_silver_updated`, `rows_quarantined`, `duration_seconds`, com inserções/atualizações tiradas do `operationMetrics` do MERGE). Em `pipeline_metrics` a Silver por enquanto só tem `duration_seconds` (§5.2).
 
 #### 5.4.1 Contrato de export da Silver para a Gold — a confirmar na Fase 3
 
@@ -286,6 +292,8 @@ Configuração: o diretório do export vem de `FINFLOW_EXPORT_DIR` (padrão `dat
 | `python -m finflow.profiling` | `--report fund_daily\|registry\|cdi` (padrão `fund_daily`), `--output` (padrão `docs/profiling/<relatório>_report.md`), `--env` | perfila a landing | relatório Markdown |
 | `python -m finflow.bronze` | `--env`, `--source` (opcional) | ingere versões baixadas e ainda não ingeridas | Bronze + `bronze_ingestions` |
 | `python -m finflow.ops freshness` | `--env` | lê a view `source_freshness` (só leitura; sem trava nem `pipeline_runs`) | tabela no stdout |
+| `python -m finflow.ops metrics` | `--env`, `--limit N` (padrão 20) | lê `pipeline_metrics` com o status de `pipeline_run_summary` (`make metrics`) | tabela no stdout |
+| `python -m finflow.ops record-failure` | `--dag-id`, `--task-id`, `--airflow-run-id`, `--try-number`, `--env` | grava a falha definitiva de uma tarefa do Airflow | `pipeline_metrics` |
 | `python -m finflow.silver` | `--env`, `--full-rebuild` | transforma competências com CSV ainda não consumido (ou todas, com `--full-rebuild`); sem nenhuma, sai com 0 sem subir a JVM; com trava `StepLock` e eventos em `pipeline_runs`, como a Bronze | Silver + quarentena + `silver_consumptions` |
 | `python -m finflow.reconciliation` | `--env`, `--as-of AAAA-MM-DD` | reconcilia | `nav_reconciliation` |
 | `python -m finflow.export` | `--env` | exporta Silver | Parquet |
@@ -371,7 +379,7 @@ Captura ampla (`except Exception`) é proibida fora do ponto de entrada da CLI.
 - **Logs:** JSON em stderr, uma linha por evento, campos `timestamp`, `level`, `logger`, `message`, `run_id` + campos do evento. `run_id` não pode ser sobrescrito. Nunca linha bruta de cadastro nem dado pessoal.
 - **Frescor:** view `source_freshness` (`make freshness`); o alerta de > 36 h da Fase 7 lê dela.
 - **Execuções:** `pipeline_runs` (eventos de início e fim) e a view `pipeline_run_summary` respondem "o que rodou, quando, com que parâmetros e como terminou" sem ler log.
-- **Métricas:** `pipeline_metrics` (SPEC §9), gravadas por cada etapa ao fim.
+- **Métricas:** `pipeline_metrics` (SPEC §9), gravadas ao fim de cada etapa e pela falha definitiva de uma tarefa do Airflow (§5.2); `make metrics` imprime as mais recentes.
 - **Alertas (Fase 7):** freshness da fonte > 36 h, volume ±50% vs. média de 4 semanas, layout desconhecido, qualquer FAILED.
 
 ## 10. Segurança e privacidade

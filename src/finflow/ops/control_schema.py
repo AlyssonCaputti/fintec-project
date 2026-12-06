@@ -223,4 +223,33 @@ RETENTION_PURGES = (
     """,
 )
 
-MIGRATIONS = (BASELINE, RETENTION_PURGES)
+# Migração 3: métricas por execução e etapa (SPEC §9). NUMERIC guarda contagem como inteiro e
+# duração como real, sem converter tudo para float.
+PIPELINE_METRICS = (
+    """
+    CREATE TABLE IF NOT EXISTS pipeline_metrics (
+        metric_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id        TEXT NOT NULL,
+        step          TEXT NOT NULL,
+        metric_name   TEXT NOT NULL,
+        metric_value  NUMERIC NOT NULL,
+        recorded_at   TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_pipeline_metrics_metric
+        ON pipeline_metrics (run_id, step, metric_name)
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS pipeline_metrics_no_update
+    BEFORE UPDATE ON pipeline_metrics
+    BEGIN SELECT RAISE(ABORT, 'pipeline_metrics é append-only'); END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS pipeline_metrics_no_delete
+    BEFORE DELETE ON pipeline_metrics
+    BEGIN SELECT RAISE(ABORT, 'pipeline_metrics é append-only'); END
+    """,
+)
+
+MIGRATIONS = (BASELINE, RETENTION_PURGES, PIPELINE_METRICS)

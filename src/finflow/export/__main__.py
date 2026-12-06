@@ -2,13 +2,14 @@
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from finflow.common.cli import RunStatus, run_cli_step
 from finflow.common.clock import SystemClock
 from finflow.common.config import Settings, load_settings
 from finflow.common.logging import get_run_logger
 from finflow.ops.exclusive_run import run_exclusively
+from finflow.ops.metrics_recorder import MetricsRecorder
 from finflow.ops.pipeline_run_registry import PipelineRunStart, PipelineTrigger
 from finflow.ops.step_lock import StepLock
 
@@ -58,7 +59,16 @@ def export_with_spark(settings: Settings, run_id: str) -> RunStatus:
         get_run_logger(__name__, run_id).info(
             "tabela exportada", fields={"table": table.name, "rows": table.rows}
         )
+    record_exported_rows(settings, run_id, {table.name: table.rows for table in exported})
     return RunStatus.SUCCEEDED
+
+
+def record_exported_rows(settings: Settings, run_id: str, rows_by_table: Mapping[str, int]) -> None:
+    """Uma métrica rows_<tabela> por tabela exportada, em pipeline_metrics."""
+    metrics = {f"rows_{table_name}": rows for table_name, rows in rows_by_table.items()}
+    MetricsRecorder(settings.control_database_path).record(
+        run_id, STEP_NAME, metrics, SystemClock().now()
+    )
 
 
 if __name__ == "__main__":
