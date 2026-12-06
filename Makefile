@@ -26,7 +26,7 @@ else
 endif
 SPARK_RUN := $(SPARK_SHELL) scripts/spark/run.sh
 
-.PHONY: setup lock lint format test security extract profile freshness clean
+.PHONY: setup lock lint format test security extract profile freshness metrics clean
 .PHONY: setup-spark lock-spark test-spark bronze silver export
 .PHONY: setup-dbt lock-dbt test-dbt dbt dbt-docs dbt-calendar
 .PHONY: setup-airflow lock-airflow dag-test airflow demo
@@ -70,6 +70,10 @@ profile:
 
 freshness:
 	$(PYTHON) -m finflow.ops freshness $(ARGS)
+
+# Métricas das execuções mais recentes; make metrics ARGS="--limit 50" mostra mais.
+metrics:
+	$(PYTHON) -m finflow.ops metrics $(ARGS)
 
 setup-spark:
 	$(SPARK_SHELL) scripts/spark/setup_spark.sh
