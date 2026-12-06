@@ -307,8 +307,7 @@ cvm_daily
  ├─ extract --mode daily ─────────► source_files (DOWNLOADED | SKIPPED_UNCHANGED | NOT_PUBLISHED | FAILED)
  ├─ bronze ───────────────────────► Bronze + bronze_ingestions        (só sha256 ainda não INGESTED)
  ├─ silver ───────────────────────► fund_daily (MERGE), changes, quarantine   (só competências afetadas)
- ├─ reconciliation ───────────────► nav_reconciliation                 (partições afetadas)
- ├─ export ───────────────────────► Parquet
+ ├─ export ───────────────────────► Parquet, com nav_reconciliation calculada no próprio export
  ├─ dbt build ────────────────────► Gold + testes
  └─ publish metrics ──────────────► pipeline_metrics, alertas de freshness e volume
 ```

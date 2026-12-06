@@ -12,6 +12,7 @@ from cli_exit_policy import CliOutcome, classify_exit_code
 from pipeline_steps import (
     bronze_command,
     dbt_command,
+    export_command,
     extract_command,
     load_pipeline_environment,
     silver_command,
@@ -78,11 +79,13 @@ def run_silver() -> None:
     run_cli_command(silver_command(environment), environment.home)
 
 
+def run_export() -> None:
+    environment = load_pipeline_environment()
+    run_cli_command(export_command(environment), environment.home)
+
+
 def run_dbt_build() -> None:
     environment = load_pipeline_environment()
-    # O export da Silver (Fase 5) ainda não existe como CLI; sem ele o dbt não tem o que ler.
-    if not environment.export_directory.is_dir():
-        raise AirflowSkipException(f"sem export da Silver em {environment.export_directory}")
     run_cli_command(
         dbt_command(environment),
         environment.home,
