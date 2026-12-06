@@ -51,7 +51,7 @@ Bronze e Silver passam por `scripts/spark/run.sh` (venv do Spark). O `dbt build`
 
 ## Limitações atuais
 
-- **Não existe CLI de export da Silver para Parquet** (`finflow.export`, Fase 5). A tarefa `dbt_build` fica `skipped` quando `FINFLOW_EXPORT_DIR` não existe, em vez de falhar todo dia.
+- **O export da Silver para Parquet ainda não é tarefa das DAGs.** A CLI existe (`make export`), mas as DAGs vão de `silver` direto para `dbt_build`. A tarefa `dbt_build` fica `skipped` quando `FINFLOW_EXPORT_DIR` não existe, em vez de falhar todo dia.
 - Os testes sem Airflow (`make test`) conferem estrutura e política de códigos com dublês do Airflow. A execução real (`airflow dags test`, clear de tarefa, falha forçada) ainda não foi feita neste ambiente; ver o relatório da fase.
 - Não há callback de falha gravando em `ops.pipeline_metrics`: a tabela ainda não existe (Fase 7).
 

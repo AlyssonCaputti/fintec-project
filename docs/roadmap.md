@@ -1,6 +1,6 @@
 # Estado atual e próximos passos
 
-Atualizado em 2026-11-29. Este é o ponto de partida para retomar o projeto: o que está pronto, o que está em branch esperando integração, o que falta e em que ordem fazer.
+Atualizado em 2026-12-06. Este é o ponto de partida para retomar o projeto: o que está pronto, o que falta e em que ordem fazer.
 
 Documentos de referência: [SPEC](SPEC.md) (o quê e por quê), [SDD](SDD.md) (como), [regras de negócio](business_rules.md), [ADRs](decisions/), [auditoria](reports/audit-2026-11-29.md).
 
@@ -13,33 +13,29 @@ Documentos de referência: [SPEC](SPEC.md) (o quê e por quê), [SDD](SDD.md) (c
 | Calendário de dias úteis, fixtures de falha, contratos de cadastro e CDI, endurecimento da auditoria | Concluídos, na `main` | trava de execução única, `pipeline_runs`, `make freshness`, lockfiles com hash, gate de cobertura de 90% |
 | 3a Silver do informe diário | Concluída, na `main` | [relatório](reports/phase-3a-silver-fund-daily.md): aceite com dados reais em 2023-11 e 2023-12, balanço fecha, duplicata real tratada |
 | 5 Gold em dbt (antecipada, sobre fixtures) | Na `main` | 24 testes de paridade e `dbt build` verdes nas fixtures; teste de meio-par provado contra meio-acima (ADR-0007); ainda não validada com a Silver real |
-| 3b Cadastro (SCD2, LGPD) e CDI na Silver | Em andamento (branch `cadastro-cdi`) | feita a lógica pura: CDI item a item, HMAC do gestor e SCD2; falta Bronze do cadastro e do CDI, tabelas Delta, expurgo de 90 dias, `cad_fi_hist` e export |
-| 4 Idempotência de ponta a ponta, caos e reconciliação | A fazer | depende da 3 |
-| 6 Airflow · 7 Azure e observabilidade · 8 Benchmark, Docker e demo | A fazer | |
+| 3b Cadastro (SCD2, LGPD) e CDI na Silver | Código e testes na `main` | Bronze e Silver do cadastro e do CDI, HMAC do gestor, SCD2, `cad_fi_hist`, expurgo de 90 dias e export Parquet (SDD §5.4); falta a rodada com dados reais |
+| 4 Idempotência de ponta a ponta, caos e reconciliação | Reconciliação do PL na `main`; o resto a fazer | reconciliação em Spark conferida com referência em Python; caos, lotes fora de ordem e retenção da Bronze a fazer |
+| 6 Airflow | Código e testes na `main` | 3 DAGs (`cvm_daily`, `cvm_weekly`, `cvm_backfill`); execução real pendente e o export ainda fora das DAGs ([runbook](runbooks/airflow.md)) |
+| 7 Azure e observabilidade | A fazer | |
+| 8 Benchmark, Docker e demo | Código na `main` | `make demo` sobre fixtures; Dockerfile sem build executado; benchmark sem resultados ([metodologia](benchmark_methodology.md)) |
 
-## 2. Branches em andamento
+## 2. Observações para quem retomar
 
-**`cadastro-cdi`** (Fase 3b): já integra por fast-forward a cada fatia coerente. Observações que valem para quem retomar:
 - A medição real da 3a foi de 7 a 29 minutos por competência; o ano de 2020 (12 competências) e 2026-09/10 **não foram rodados**.
 - As fixtures de outubro do dbt cobrem só a primeira quinzena; nelas o limite de séries sem informe no fim do mês está relaxado para 75% (padrão real: 10%).
-- A lista "Reconciliar na Fase 3" do SDD §5.4.1 diz o que a Silver precisa produzir para o dbt rodar sem adaptação.
 
 ## 3. Ordem recomendada
 
 1. ~~Fechar a 3a~~ e 2. ~~integrar o dbt~~: feitos e publicados.
-3. **Fase 3b:**
-   - cadastro com histórico (SCD2) e **gestor como relação 1:N** (o cadastro traz uma linha por fundo × gestor);
-   - HMAC do CPF de gestor pessoa física e expurgo dos snapshots brutos em 90 dias (ADR-0006);
-   - CDI item a item: valor fora da precisão vai para a quarentena (`NUMERIC_OVERFLOW`), e não derruba a série inteira;
-   - conferir o contrato de export com o dbt.
+3. **Fase 3b:** código feito. Falta rodar cadastro, histórico e CDI com dados reais e conferir o export com o dbt.
 4. **Fase 4 (a mais delicada):**
-   - reconciliação do patrimônio usando o calendário de dias úteis;
+   - ~~reconciliação do patrimônio usando o calendário de dias úteis~~ (código feito, falta rodar com dados reais);
    - teste de queda no meio do MERGE (reexecutar converge para o mesmo resultado);
    - ordem invertida de lotes;
    - política de retenção da Bronze e VACUUM, depois de medir quantas versões a CVM republica por competência;
    - contador de reparos para o `txnVersion` (hoje uma contagem divergente deixa a versão presa).
 5. **Fase 5 real:** rodar o dbt sobre a Silver real e conferir uma métrica à mão contra a cota publicada. Depois, opcional: app de demonstração (Streamlit) sobre a Gold agregada.
-6. **Fase 6 Airflow**, **Fase 7 Azure** (Delta no ADLS Gen2 e job no Databricks), **Fase 8**: benchmark honesto Spark × DuckDB, Dockerfile e `make demo`.
+6. **Fase 6 Airflow**: rodar as DAGs de verdade e incluir o export entre `silver` e `dbt_build`. **Fase 7 Azure** (Delta no ADLS Gen2 e job no Databricks). **Fase 8**: rodar o benchmark Spark × DuckDB e o build do Dockerfile.
 
 ## 4. Pendências da auditoria ainda abertas
 
@@ -61,14 +57,9 @@ make setup-spark     # ambiente Spark no WSL
 make test-spark      # testes Spark no WSL
 make extract ARGS="--mode daily"
 make bronze          # Bronze (Spark)
-make silver          # Silver (na branch da 3a)
+make silver          # Silver
+make export          # Silver → Parquet para a Gold
 make freshness       # frescor de cada fonte
-make test-dbt        # dbt (na branch do dbt)
+make test-dbt        # dbt
+make demo            # fixtures → export → dbt, sem rede nem Spark
 ```
-
-## 7. Combinados de trabalho
-
-- Commits pequenos, em Conventional Commits, em português, com a data real em que o trabalho foi feito. Entre 3 e 9 por dia de trabalho.
-- Sem reescrever histórico publicado; integração por fast-forward e `git push` normal.
-- Toda mudança segue o SDD; divergência exige atualizar o SDD ou abrir uma ADR no mesmo commit.
-- Nenhum número sem evidência executada; estimativas sempre rotuladas.
