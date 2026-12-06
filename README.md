@@ -5,7 +5,7 @@ Lakehouse de dados públicos de fundos de investimento brasileiros (CVM) e do CD
 A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de cerca de 26 mil fundos e classes. Os arquivos são republicados com correções retroativas, já tiveram três layouts diferentes (um deles mudando dentro do mesmo ZIP), usam formatos de CNPJ diferentes entre fontes e trazem dados pessoais no cadastro. O FinFlow ingere esse histórico de forma incremental e idempotente, registra cada correção, reconcilia patrimônio, cota e fluxos e entrega métricas de mercado.
 
 > Em construção. Bronze e Silver do informe diário já rodaram sobre dados reais.
-> Cadastro, CDI, export, reconciliação, Airflow e benchmark têm código e testes na `main`. A demo em Docker tem Dockerfile, mas o build ainda não rodou. Falta rodar tudo ponta a ponta com dados reais.
+> Cadastro, CDI, export, reconciliação, Airflow e benchmark têm código e testes na `main`. A imagem Docker da demo passa por build e roda a demo na CI. Falta rodar tudo ponta a ponta com dados reais.
 
 ## Estado atual
 
@@ -19,7 +19,7 @@ A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de c
 | 5 Gold em dbt | validada só sobre fixtures; falta rodar sobre a Silver real | [runbook](docs/runbooks/dbt.md) |
 | 6 Airflow | 3 DAGs com código e testes, export entre Silver e dbt; execução real pendente | [runbook](docs/runbooks/airflow.md) |
 | 7 Azure e observabilidade | métricas locais por etapa (`make metrics`); Azure a fazer | [SDD §5.2](docs/SDD.md) |
-| 8 Benchmark, Docker e demo | `make demo` pronto; Dockerfile sem build executado; benchmark sem resultados | [metodologia](docs/benchmark_methodology.md) |
+| 8 Benchmark, Docker e demo | `make demo` pronto e rodando dentro da imagem Docker na CI; benchmark sem resultados | [metodologia](docs/benchmark_methodology.md) |
 
 A [auditoria de 2026-11-29](docs/reports/audit-2026-11-29.md) avaliou o projeto antes da 3b, do Airflow e da Fase 8.
 
@@ -82,7 +82,7 @@ flowchart LR
 - **Airflow de verdade.** Os testes sem Airflow usam dublês. O teste que carrega as DAGs no DagBag roda na CI e passa. A execução real (`airflow dags test`, falha forçada) ainda não aconteceu.
 - **Testes de caos da Fase 4**: queda no meio do MERGE, lotes fora de ordem e retenção da Bronze.
 - **Azure** (Fase 7): Delta no ADLS Gen2 e job no Databricks. Nas métricas ainda faltam as contagens da Silver, o frescor e os alertas.
-- **Resultados do benchmark** Spark × DuckDB e o build do Dockerfile.
+- **Resultados do benchmark** Spark × DuckDB.
 
 ## Demonstração
 
@@ -100,7 +100,7 @@ docker build -t finflow-demo .
 docker run --rm finflow-demo
 ```
 
-O `Dockerfile` ainda não teve o build executado neste ambiente (a máquina de desenvolvimento tem 3,8 GB de RAM); a validação fica para a CI e para uma máquina com mais memória.
+A máquina de desenvolvimento tem 3,8 GB de RAM e não roda o Docker. Por isso o job `docker` da CI faz o build da imagem e roda a demo dentro dela, sem rede, conferindo que a Gold saiu ([primeiro run verde](https://github.com/AlyssonCaputti/fintec-project/actions/runs/47608423082)).
 
 Para o benchmark Spark × DuckDB, o código existe mas **ainda não há resultados**: veja a [metodologia](docs/benchmark_methodology.md).
 
