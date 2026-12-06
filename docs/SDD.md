@@ -53,6 +53,39 @@
 | Orquestrador | Airflow standalone | Agendar, encadear, reexecutar CLIs | metadados do Airflow |
 | Storage em nuvem | Azure ADLS Gen2 | Mesmo layout do lakehouse via `abfss://` (Fase 7) | container `finflow` |
 
+Fluxo entre os contêineres como está hoje. Linha cheia é dado; tracejada é controle (eventos e métricas em `ops`, encadeamento do Airflow). O ADLS ainda não existe.
+
+```mermaid
+flowchart LR
+    cvm["Portal de dados da CVM<br/>ZIP e CSV"]
+    bcb["API SGS do BCB<br/>CDI"]
+    extract["extract<br/>Python + httpx"]
+    landing[("landing imutável<br/>nomeada pelo SHA-256")]
+    bronze["bronze<br/>PySpark + Delta"]
+    bronze_table[("Bronze Delta<br/>tudo como texto")]
+    silver["silver<br/>PySpark + Delta"]
+    silver_table[("Silver Delta<br/>tipada, quarentena, SCD2")]
+    export["export<br/>Parquet + reconciliação do PL"]
+    parquet[("export Parquet<br/>contrato da Gold")]
+    dbt["dbt build<br/>dbt + DuckDB"]
+    gold[("Gold no DuckDB<br/>fatos, dimensões, métricas")]
+    control[("banco de controle SQLite<br/>arquivos, ingestões, execuções, métricas")]
+    airflow{{"Airflow<br/>cvm_daily, cvm_weekly, cvm_backfill"}}
+    adls[("Azure ADLS Gen2<br/>Fase 7, a fazer")]
+
+    cvm -->|GET condicional| extract
+    bcb --> extract
+    extract --> landing --> bronze --> bronze_table --> silver --> silver_table
+    silver_table --> export --> parquet --> dbt --> gold
+    extract -.-> control
+    bronze -.-> control
+    silver -.-> control
+    export -.-> control
+    airflow -.->|encadeia as CLIs| extract
+    airflow -.->|falha definitiva| control
+    silver_table -.- adls
+```
+
 ## 4. Decomposição em módulos
 
 ### 4.1 Pacotes e responsabilidades
