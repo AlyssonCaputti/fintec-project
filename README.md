@@ -5,7 +5,7 @@ Lakehouse de dados públicos de fundos de investimento brasileiros (CVM) e do CD
 A CVM publica todo dia o informe de cota, patrimônio, captação e resgate de cerca de 26 mil fundos e classes. Os arquivos são republicados com correções retroativas, já tiveram três layouts diferentes (um deles mudando dentro do mesmo ZIP), usam formatos de CNPJ diferentes entre fontes e trazem dados pessoais no cadastro. O FinFlow ingere esse histórico de forma incremental e idempotente, registra cada correção, reconcilia patrimônio, cota e fluxos e entrega métricas de mercado.
 
 > Em construção. Bronze e Silver do informe diário já rodaram sobre dados reais.
-> Cadastro, CDI, export, reconciliação, Airflow, Docker e benchmark têm código e testes na `main`. Falta rodar tudo ponta a ponta com dados reais.
+> Cadastro, CDI, export, reconciliação, Airflow e benchmark têm código e testes na `main`. A demo em Docker tem Dockerfile, mas o build ainda não rodou. Falta rodar tudo ponta a ponta com dados reais.
 
 ## Estado atual
 
@@ -38,13 +38,13 @@ A [auditoria de 2026-11-29](docs/reports/audit-2026-11-29.md) avaliou o projeto 
 - **Export Parquet da Silver** (`make export`) no contrato que a Gold lê, com **reconciliação do PL** por série e dia em Spark, conferida contra uma referência em Python.
 - **Airflow com 3 DAGs** (`cvm_daily`, `cvm_weekly`, `cvm_backfill`) que só encadeiam as CLIs e traduzem os códigos de saída, com retries e timeouts ([runbook](docs/runbooks/airflow.md)).
 - **Gold em dbt + DuckDB, validada só contra fixtures** (o export ainda não rodou sobre a Silver real): marts com grão declarado e testado, métricas de mercado em decimal, paridade com um cálculo independente em Python e `dbt docs` com linhagem ([runbook](docs/runbooks/dbt.md), [ADR-0007](docs/decisions/ADR-0007-gold-em-dbt-sobre-parquet.md)). O contrato de entrada está no [SDD §5.4.1](docs/SDD.md) e o export já grava nele.
-- **Qualidade e cadeia de suprimentos**: lint, testes com piso de 90% de cobertura, bandit, pip-audit nos três lockfiles (com hash), gitleaks e actions fixadas por SHA.
+- **Qualidade e cadeia de suprimentos**: lint, testes com piso de 90% de cobertura, bandit, pip-audit nos cinco lockfiles com hash (dev, spark, dbt, airflow e benchmark), gitleaks e actions fixadas por SHA.
 
 ## O que ainda não está feito
 
 - **Rodada ponta a ponta com dados reais.** Cadastro, histórico, CDI, export e reconciliação só rodaram em testes e fixtures.
 - **Fase 5 real.** O dbt ainda não rodou sobre o export da Silver real, e nenhuma métrica foi conferida à mão contra a cota publicada.
-- **Airflow de verdade.** As DAGs foram testadas com o DagBag e com dublês. A execução real (`airflow dags test`, falha forçada) ainda não aconteceu. O export também ainda não é uma tarefa das DAGs.
+- **Airflow de verdade.** Os testes sem Airflow usam dublês. O teste que carrega as DAGs no DagBag existe e roda na CI, mas o job do Airflow ainda não passou na `main` (a correção está no PR #5). A execução real (`airflow dags test`, falha forçada) ainda não aconteceu. O export também ainda não é uma tarefa das DAGs.
 - **Testes de caos da Fase 4**: queda no meio do MERGE, lotes fora de ordem e retenção da Bronze.
 - **Azure** (Fase 7): Delta no ADLS Gen2, job no Databricks e `pipeline_metrics`.
 - **Resultados do benchmark** Spark × DuckDB e o build do Dockerfile.
@@ -81,7 +81,7 @@ Para o benchmark Spark × DuckDB, o código existe mas **ainda não há resultad
 make setup      # cria .venv, instala dependências travadas (com hash) e hooks de pre-commit
 make lint       # ruff
 make test       # testes sem rede, com piso de cobertura
-make security   # bandit + pip-audit nos três lockfiles
+make security   # bandit + pip-audit nos cinco lockfiles
 
 make extract ARGS="--mode daily"                                  # M e M-1, cadastro e CDI
 make extract ARGS="--mode weekly"                                 # M-2 a M-11
